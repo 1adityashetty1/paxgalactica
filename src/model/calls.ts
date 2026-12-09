@@ -55,6 +55,7 @@ import { ACT_WORDS } from '../domain/acts.js';
 import { lineCrossable } from '../domain/line-reach.js';
 import {
   serializeCharacter,
+  voiceWithoutSample,
   serializePrinciples,
   serializeState,
   serializeTheirAssets,
@@ -445,6 +446,13 @@ const NUMBER_WORDS: Record<string, number> = {
   eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
   seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
   sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, thousand: 1000, dozen: 12,
+  // Ordinals, because "on the ninth" is an invented date as surely as "9 turns"
+  // is an invented count (a parley speech, bughunt 2026-12-08). Not "second",
+  // which is as often a moment as a place in a list.
+  first: 1, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
+  eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16,
+  seventeenth: 17, eighteenth: 18, nineteenth: 19, twentieth: 20, thirtieth: 30, fortieth: 40,
+  fiftieth: 50, hundredth: 100, thousandth: 1000,
 };
 
 /**
@@ -473,8 +481,10 @@ function numbersIn(text: string): string[] {
  * prompt's job, and the plain line is always shown beneath, so a line that
  * slips past this is colour beside a fact rather than instead of one.
  */
-export function flavourKeepsTheFacts(plain: string, line: string): boolean {
-  const allowed = new Set(numbersIn(plain));
+export function flavourKeepsTheFacts(plain: string, line: string, idiom = ''): boolean {
+  // A number the speaker's own voice is written with is its idiom, not a fact:
+  // the Iron Vigil's "the reduction begins on the ninth" is how it speaks.
+  const allowed = new Set([...numbersIn(plain), ...numbersIn(idiom)]);
   // "One" is how English says "a", so it is always allowed: "one storm" adds
   // nothing a plain line about a storm did not already say.
   return numbersIn(line).every((n) => n === '1' || allowed.has(n));
@@ -522,25 +532,33 @@ export async function parleySpeech(
   site: string,
   plain: string,
   terms: readonly { term: string; open: boolean; price?: number; why?: string }[],
+  /** The speaker's own side, the power that holds the place, and the power across from them (names). */
+  stance: { side: 'attack' | 'defend'; holder: string | null; facing: string },
 ): Promise<{ speech: string | null; costUsd: number }> {
+  // Who is where, said in the third person with every power named: told "you
+  // defend" against a whole character sheet written to "you", the speaker
+  // still told the attacker "you hold Kalzir" (bughunt 2026-12-08). The voice
+  // alone, without the sheet's doctrine and lines, which a speech has no use
+  // for.
+  const holds = stance.holder === faction.name ? 'which it holds' : `which ${stance.holder ?? 'nobody'} holds`;
   const res = await callStructured({
     kind: 'parley',
     label: 'parley',
     system: loadPrompt('parley'),
     user: [
       `SPEAKER: ${speaker}, for ${faction.name}`,
-      `WHERE: over ${site}`,
-      `THEIR VOICE:\n${serializeCharacter(faction, { sample: false })}`,
+      `THE FIELD: ${faction.name} ${stance.side === 'attack' ? 'attacks' : 'defends'} ${site}, ${holds}. The speaker addresses the commander of ${stance.facing}, which ${stance.side === 'attack' ? 'defends' : 'attacks'} it.`,
+      `THE SPEAKER'S VOICE:\n${voiceWithoutSample(faction.voice)}`,
       `TERMS (settled; offer only the open ones):\n${terms
-        .map((t) => `- ${t.term}: ${t.open ? 'open' : `closed (${t.why ?? 'no'})`}${t.price !== undefined ? `, price ${t.price}` : ''}`)
+        .map((t) => `- ${t.term}: ${t.open ? 'open' : `closed (${t.why ?? 'no'})`}${t.price !== undefined && t.open ? `, price ${t.price}` : ''}`)
         .join('\n')}`,
-      `PLAIN LINE (settled fact): ${plain}`,
+      `PLAIN LINE (what ${faction.name} says, settled): ${plain}`,
     ].join('\n\n'),
     schema: ParleySpeechSchema,
     maxRetries: 1,
   });
   const speech = res.value.speech.trim();
-  return { speech: flavourKeepsTheFacts(plain, speech) ? speech : null, costUsd: res.costUsd };
+  return { speech: flavourKeepsTheFacts(plain, speech, voiceWithoutSample(faction.voice)) ? speech : null, costUsd: res.costUsd };
 }
 
 export const ReconcileSchema = z.object({

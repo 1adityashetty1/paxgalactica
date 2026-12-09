@@ -2282,6 +2282,18 @@ export const EstablishesSchema = z
     });
 
 /**
+ * What a part establishes, or nothing. "Nothing" arrives as `[]` or as a record
+ * with no kind as often as left out — five of a playtest's arbiter retries
+ * (bughunt 2026-12-08) — and each was a retry paid for an honest answer.
+ */
+export const MaybeEstablishesSchema = z
+  .union([EstablishesSchema, z.array(z.never()).max(0), z.object({}).loose().refine((o) => (o as { kind?: unknown }).kind == null), z.null()])
+  .optional()
+  .transform((v): z.infer<typeof EstablishesSchema> | undefined =>
+    v && !Array.isArray(v) && typeof v.kind === 'string' ? (v as z.infer<typeof EstablishesSchema>) : undefined,
+  );
+
+/**
  * What the appraisal pass returns: how an action should be priced, decided
  * WITHOUT knowledge of the roll.
  *
@@ -2441,7 +2453,7 @@ export const AppraisalSchema = z.object({
    * the op vocabulary has no other home. The arbitrator decides that a thing
    * is exclusive; the reducer enforces it.
    */
-  establishes: EstablishesSchema.optional(),
+  establishes: MaybeEstablishesSchema,
   /** The prizes the overt part could yield, named before the roll. See `OvertPartSchema.yields`. */
   yields: z.array(z.string()).optional(),
   /** How the overt part reaches another power, named before the roll. See `OvertPartSchema.reaches`. */
@@ -2508,7 +2520,7 @@ export const OvertPartSchema = z.object({
   rationale: z.string().default(''),
   /** The acting power's own operatives this part involves, by name. Usually none. */
   involves: z.array(z.string().min(1).max(60)).max(4).default([]),
-  establishes: EstablishesSchema.optional(),
+  establishes: MaybeEstablishesSchema,
   /**
    * The kinds of thing this part could come away with if it works — `salvage`,
    * `prisoners`, `dossier` — named BEFORE the roll. A prize is minted only of a

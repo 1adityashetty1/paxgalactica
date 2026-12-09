@@ -864,7 +864,12 @@ export class GameSession {
     if (!faction || !view.speaker) return { speech: plain, costUsd: 0 };
     try {
       const said = await this.exclusive(`${view.speaker} speaks`, () =>
-        parleySpeech(faction, view.speaker!, view.siteName, plain, view.terms),
+        parleySpeech(faction, view.speaker!, view.siteName, plain, view.terms, {
+          // The speaker is on the other side from the player.
+          side: view.side === 'attack' ? 'defend' : 'attack',
+          holder: view.holder ? (campaign.state.factions.find((f) => f.id === view.holder)?.name ?? null) : null,
+          facing: campaign.state.factions.find((f) => f.id === campaign.state.playerFactionId)?.name ?? 'the other side',
+        }),
       );
       return { speech: said.speech ?? plain, costUsd: said.costUsd };
     } catch {

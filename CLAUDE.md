@@ -5909,8 +5909,9 @@ the dressed line reaches the briefing and the feed card on the next state push.
 Measured: 2.1s and $0.0016 a call, on the turns that have an event.
 
 **No number the plain line lacks.** `flavourKeepsTheFacts` refuses a line with a
-number — in digits or spelled out, "sixty-three" read as 63 — that the plain
-line does not contain, and the plain line stands. A number is the likeliest
+number — in digits, spelled out or as an ordinal, "sixty-three" read as 63
+and "the ninth" as 9 — that the plain line does not contain, and the plain
+line stands. A number is the likeliest
 invented fact and the likeliest believed; anything subtler is the prompt's job,
 and the plain line is always printed beneath the flavour, so a line that slips
 through is colour beside the fact rather than instead of it.
@@ -7461,8 +7462,10 @@ them to leave (a price off their tonnage and share of the power, closed by a
 red line against `paid_for_peace`, charged as a compulsion); surrender the
 world (an outmatched holder of low resolve facing troops half again its
 dug-in garrison). Each closed term carries its reason. The session writes the
-speech (`parley` call kind, flavour tier, held to `plainParley`'s numbers,
-the plain line on failure), and `POST /api/battle` takes the term. A
+speech (`parley` call kind, flavour tier, told in the third person who
+attacks, who defends and who holds the place, held to `plainParley`'s numbers
+and those the speaker's own voice is written with, the plain line on
+failure), and `POST /api/battle` takes the term. A
 withdrawal costs nothing, a payment is a transfer, and a surrender is a
 cession with the garrison standing.
 

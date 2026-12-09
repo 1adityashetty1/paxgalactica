@@ -4093,7 +4093,7 @@ function applyOpsUnderRules(
         investedCredits: later * unit,
         queued: true,
       }));
-      queued = say`; ${plural(later)} wait in the {works}' queue, ${later * unit} {money_units} paid, ready in ${turns} turn${turns === 1 ? '' : 's'}`;
+      queued = say`; ${plural(later)} ${later === 1 ? 'waits' : 'wait'} in the {works}' queue, ${later * unit} {money_units} paid, ready in ${turns} turn${turns === 1 ? '' : 's'}`;
     }
     const note = now > 0
       ? say`${faction.name} lays down ${plural(now)} at ${yard.name} for ${now * unit} {money_units}${queued}.`
