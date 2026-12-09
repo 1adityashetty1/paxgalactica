@@ -318,6 +318,23 @@ describe('the parley', () => {
     expect(atParley(parleyBoard({ battleship: 3 }, 12)).terms.get('surrender')!.open).toBe(true);
   });
 
+  it('calls a defence the salvo sinks destroyed, not uncontested', () => {
+    const s = createSeedState('drajk');
+    setStackAt(sys(s, 'ark-5'), 'drajk', { battleship: 10, torpedo_boat: 10 });
+    setStackAt(sys(s, 'ark-6'), 'freeworlds', { battleship: 1, escort: 1 });
+    const issued = applyOps(
+      s,
+      [{ op: 'issue_order', factionId: 'drajk', type: 'fleet_movement', originId: 'ark-5', targetId: 'ark-6', force: { battleship: 10, torpedo_boat: 10 } }],
+      'model',
+      'drajk',
+    );
+    const { before, id } = atParley(issued.state);
+    const out = tickTurn(before, {}, { choices: { [id]: { parley: { term: 'fight' } } } });
+    const b = out.report.battles[0]!;
+    expect(sys(out.state, 'ark-6').ships.freeworlds ?? {}).toEqual({});
+    expect(b.end?.contest).toBe('defender_destroyed');
+  });
+
   it('withdraws before first blood, with nothing lost on either side', () => {
     const { before, id } = atParley(parleyBoard({ battleship: 12 }));
     const out = tickTurn(before, {}, { choices: { [id]: { parley: { term: 'we_withdraw' } } } });

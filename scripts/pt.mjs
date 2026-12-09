@@ -45,6 +45,10 @@ const routes = {
   end: () => ['/api/endturn', { fight: !auto }],
   battle: () => {
     const held = existsSync(SESSION) ? JSON.parse(readFileSync(SESSION, 'utf8')) : null;
+    if (!held?.combat) {
+      console.error('ERROR: no battle is waiting on your orders; the turn has landed.');
+      process.exit(1);
+    }
     return ['/api/battle', { battleId: held?.combat?.view?.battleId, ...JSON.parse(args.join(' ')) }];
   },
   // talk <id> "<text>" [--strike kind,kind]: withdraw your own terms with the message
@@ -113,7 +117,7 @@ function digestOf(v) {
     out.push(`REACTION ${r.factionName}: ${String(r.narrative).slice(0, 300)}`);
     for (const o of r.ops ?? []) out.push(`  OP: ${JSON.stringify(o).slice(0, 200)}`);
   }
-  for (const b of v.briefing?.battles ?? []) out.push(battleLine(b));
+  if (!v.combat) for (const b of v.briefing?.battles ?? []) out.push(battleLine(b));
   if (v.combat) out.push(...combatLines(v.combat));
   if (v.state && !v.narrative) {
     const me = v.state.playerFactionId;

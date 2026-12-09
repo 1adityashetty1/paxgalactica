@@ -2462,6 +2462,8 @@ export const AppraisalSchema = z.object({
   buildsAt: z.array(z.string()).optional(),
   /** The fixtures the overt part raises, named before the roll. See `OvertPartSchema.founds`. */
   founds: z.array(z.object({ kind: z.string(), systemId: z.string() })).optional(),
+  /** The moves the overt part sends, named before the roll. See `OvertPartSchema.moves`. */
+  moves: z.array(z.object({ from: z.string(), to: z.string(), name: z.string().optional() })).optional(),
   /**
    * Read off a `DeclaredRulingSchema` ruling: whether the act has an overt part
    * (which is rolled), which of the actor's operatives that part involves, and
@@ -2510,6 +2512,14 @@ export const FoundsSchema = z.object({
   systemId: z.string().min(1),
 });
 export type Founds = z.infer<typeof FoundsSchema>;
+/** A move an overt part sends: see `OvertPartSchema.moves`. */
+export const RuledMoveSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  /** The force by name, when the words name one. */
+  name: z.string().min(1).optional(),
+});
+export type RuledMove = z.infer<typeof RuledMoveSchema>;
 
 export const OvertPartSchema = z.object({
   kind: z.literal('overt'),
@@ -2554,6 +2564,15 @@ export const OvertPartSchema = z.object({
    * in its place (playtest 2026-11-06).
    */
   founds: z.array(FoundsSchema).max(2).default([]),
+  /**
+   * The moves this part sends the power's own ships on — an attack, a
+   * return home, a sweep of its own orbit — from a world to a world, by id,
+   * named BEFORE the roll; empty for anything else, a raid and a blockade
+   * included. A failed roll still sends them: the order goes out badly. The
+   * engine writes the `move` when resolution left it out, as a failure once
+   * did (bughunt 2026-12-08).
+   */
+  moves: z.array(RuledMoveSchema).max(4).default([]),
 });
 /** How a declaration may reach into another power's business — see `OvertPartSchema.reaches`. */
 export type Reach = 'their_orders' | 'their_ships' | 'their_paper' | 'coercion';
@@ -2741,6 +2760,7 @@ export function rulingToAppraisal(value: unknown): Appraisal {
       ? { buildsAt: [...new Set([...(overt.buildsAt ?? []), ...(overt.founds ?? []).map((f) => f.systemId)])] }
       : {}),
     ...(overt && (overt.founds ?? []).length > 0 ? { founds: overt.founds } : {}),
+    ...(overt && (overt.moves ?? []).length > 0 ? { moves: overt.moves } : {}),
     ...(covert.length > 0
       ? {
           covert: covert.map((c) => ({

@@ -1409,6 +1409,13 @@ export async function resolveAction(
     said: action,
     held: (state.assets ?? []).filter((a) => a.heldBy === state.playerFactionId).map((a) => ({ id: a.id, kind: a.kind })),
     founds: founds.map((f) => ruledFixture(state, state.playerFactionId, f)),
+    // Only a voyage the power can make: ships of its own at the origin.
+    moves: (priced.appraisal.moves ?? []).flatMap((v) => {
+      const from = state.systems.find((x) => x.id === v.from);
+      const to = state.systems.find((x) => x.id === v.to);
+      if (!from || !to || hullsAt(from, state.playerFactionId) === 0) return [];
+      return [{ factionId: state.playerFactionId, from: v.from, to: v.to, ...(v.name ? { name: v.name } : {}), label: `${v.name ?? say`{Group}`} to ${to.name}` }];
+    }),
   };
   const withCheck = (o: ResolutionOutput): ResolutionOutput => {
     // Sends, sways, commitments and prizes are the ruling's (intent-ops §3–5),

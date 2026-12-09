@@ -21,7 +21,7 @@
   "src/domain/pronouns.ts": 2,
   "src/domain/pulse.ts": 75,
   "src/domain/reducer.ts": 286,
-  "src/domain/refusals.ts": 21,
+  "src/domain/refusals.ts": 24,
   "src/domain/regard.ts": 4,
   "src/domain/seats.ts": 8,
   "src/domain/state.ts": 44,

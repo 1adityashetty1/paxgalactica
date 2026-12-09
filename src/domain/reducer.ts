@@ -14846,6 +14846,10 @@ function resolveBattle(
       });
       attackSnapshot = new Map(attackShare);
       defendSnapshot = new Map(defenders);
+      // A defence the salvo sinks whole was met and destroyed, though nothing
+      // is left for the exchange to fight (bughunt 2026-12-08: it read as
+      // uncontested, "no fleet stood in the way").
+      if (beforeDef > 0 && defenceForce === 0) endState.contest = 'defender_destroyed';
     }
   }
 

@@ -136,6 +136,15 @@ a world holds two fixtures of different kinds, and the engine says so if it
 is full. `founds` is empty for anything that does not raise a fixture —
 repairing one, sabotaging one, or talking about one.
 
+A **move** — the power's own forces sent from one place to another: an
+attack, a return home, driving a rival off its own ground — is named in the
+overt part's `moves`: `from` and `to` (ids), and the force's `name` when the
+words name one, one entry a destination. An assault on the place a force
+already stands over moves from that place to itself. Going home and driving
+a rival off it is one act, never two. `moves` is empty for a raid, a
+blockade, an envoy or anything that sends nobody. The roll decides how well
+the order goes out, never whether: a failure still moves.
+
 Paying a debt in goods, or anything a creditor must accept in place of money,
 is a `negotiation` with the creditor: handing the goods over is a gift and
 `settle_debt` pays cash, so writing both paid twice (loop 13).

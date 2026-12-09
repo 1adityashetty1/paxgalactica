@@ -4396,7 +4396,11 @@ names one `bonus` off a closed menu — `cost_avoided` (a quarter of what the
 declaration spent comes back), `tempo` (an order it started finishes a step
 sooner), `goodwill` (the power it most touched warms by a partial sway),
 `windfall` (one more of the ruled prize) — and the engine applies it, where
-resolution used to write any op as its flourish.
+resolution used to write any op as its flourish. A voyage is the ruling's too: an
+overt part names where it `moves` (from, to, the force by name), and `movesAsRuled`
+writes the `move` when resolution left it out, since a failed roll sends the
+order out badly and never cancels it — a failed move home was once narrated
+as "the move never executes" and written as nothing (bughunt 2026-12-08).
 
 **§5. Narrate what landed.** When a declaration's or an accord's ops were
 rejected, left out, trimmed or corrected (`storyDiverged`, read off the notes

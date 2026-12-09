@@ -249,6 +249,39 @@ export interface RulingBounds {
    * against the board. The engine writes them; see `foundsAsRuled`.
    */
   founds?: readonly RuledFixture[];
+  /** The moves the ruling sends (`OvertPartSchema.moves`), checked against the board. See `movesAsRuled`. */
+  moves?: readonly RuledSail[];
+}
+
+/** A voyage the ruling sends, ready to write. */
+export interface RuledSail {
+  factionId: string;
+  from: string;
+  to: string;
+  name?: string;
+  label: string;
+}
+
+/**
+ * Every voyage the ruling named goes out, whatever the roll: a failure sends
+ * it badly, and the battle on arrival decides the rest. Resolution once
+ * narrated a failed move home as "the move never executes" and wrote none
+ * (bughunt 2026-12-08). A move, raid, blockade or sweep it wrote to the world
+ * stands; otherwise the engine writes the move.
+ */
+export function movesAsRuled(ops: readonly unknown[], sails: readonly RuledSail[]): { ops: unknown[]; added: RuledSail[] } {
+  const reaches = (to: string) =>
+    ops.some((op) => {
+      const o = op as { op?: string; targetId?: string; systemId?: string; type?: string } | null;
+      if (!o) return false;
+      if (o.op === 'move' || (o.op === 'issue_order' && o.type === 'fleet_movement')) return o.targetId === to;
+      return (o.op === 'raid' || o.op === 'blockade' || o.op === 'sweep') && (o.systemId ?? o.targetId) === to;
+    });
+  const added = sails.filter((s) => !reaches(s.to));
+  const fresh = added.map((s) => ({
+    op: 'move', factionId: s.factionId, originId: s.from, targetId: s.to, ...(s.name ? { fleet: s.name } : {}), label: s.label,
+  }));
+  return { ops: [...ops, ...fresh], added };
 }
 
 /** A fixture the ruling raises, ready to write. */
@@ -452,7 +485,9 @@ export function holdToRuling(ops: readonly unknown[], bounds: RulingBounds): { o
   // second payment beside it, and is dropped as one.
   const built = bounds.sentOnly ? { ops: [...ops], added: [], dropped: 0 } : foundsAsRuled(ops, bounds.founds ?? []);
   if (built.dropped > 0) notes.push('A fixture is raised only when the arbiter ruled one: left out a fixture the order did not name.');
-  const sends = sendsAsRuled(built.ops, bounds.covert, bounds.groundwork);
+  const sailed = bounds.sentOnly ? { ops: built.ops, added: [] } : movesAsRuled(built.ops, bounds.moves ?? []);
+  if (sailed.added.length > 0) notes.push(`The order still goes out: ${sailed.added.map((s) => s.label).join(', ')}.`);
+  const sends = sendsAsRuled(sailed.ops, bounds.covert, bounds.groundwork);
   if (sends.dropped.length > 0) {
     notes.push(
       say`An {operative} is sent only when the act is ruled covert: left out ${sends.dropped.join(', ')}. Declare it as their mission.`,
