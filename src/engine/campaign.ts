@@ -23,6 +23,9 @@ import {
 } from './store.js';
 import type { ChatMessage, TranscriptEntry } from '../model/calls.js';
 import { countUnits, say } from '../skin/lexicon.js';
+import { SideChoicesSchema, type SideChoicesInput } from '../domain/battle-rounds.js';
+
+const SideChoicesRecord = z.record(z.string(), SideChoicesSchema);
 
 // Re-exported so existing importers (and src/replay.ts) keep working.
 export { SAVE_DIR, SaveFileSchema, FileCampaignStore, MemoryCampaignStore } from './store.js';
@@ -624,10 +627,16 @@ export class Campaign {
   }
 
   /** Advance time. The only path by which pending orders progress. */
-  tick(): { notes: string[]; report: TurnReport } {
-    const res = tickTurn(this.committed, { rimSandbox: this.sandboxEvent ?? undefined });
+  /**
+   * `battles` are the player's choices in the battles this tick fights in
+   * rounds. Interactive, a missing one throws `BattleNeedsOrders` before
+   * anything is changed or journaled.
+   */
+  tick(battles?: Record<string, SideChoicesInput>, interactive = false): { notes: string[]; report: TurnReport } {
+    const res = tickTurn(this.committed, { rimSandbox: this.sandboxEvent ?? undefined }, { choices: battles, interactive });
     this.committed = res.state;
-    this.journal.entries.push({ kind: 'tick' });
+    const fought = battles && Object.keys(battles).length > 0 ? battles : undefined;
+    this.journal.entries.push(fought ? { kind: 'tick', battles: SideChoicesRecord.parse(fought) } : { kind: 'tick' });
     this.resyncPreview();
     // What the turn's batches ended before the tick, then what the tick ended.
     const report = { ...res.report, ended: [...this.endedSinceTick, ...(res.report.ended ?? [])] };

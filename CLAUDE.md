@@ -7413,6 +7413,83 @@ That is what stops conquest being permanently cheap.
 All of it is deterministic — one seeded d20 per battle — so campaigns replay
 exactly.
 
+### The player's battles are fought in rounds
+
+`docs/design-2026-12-07-combat.md`, journal version 40. A battle the player
+is in is fought in up to `MAX_ROUNDS` (3) rounds in orbit (`battle-rounds.ts`),
+each on its own roll. Every other battle keeps the single exchange above, and so do
+the balance harness and `pnpm fleetlab`, where every power is a bot. Sides,
+pacts, the salvo, the landing, officers and the report are one code path;
+only the orbital step differs.
+
+- **Positions.** Each class stands in the van, the line, a flanking wing or the
+  reserve. Classes are placed by what they do, read off their spec rather than
+  their name: the screen in the van, the armed in the line, the rest held back.
+- **Opening.** The attacker comes direct, round the flank or at standoff. The
+  defender answers blind, and each answer beats one approach (`COUNTER_EDGE`).
+- **Each round.** Press or pull back, aim at the line, the heaviest hulls or the
+  transports, commit the reserve, or withdraw. An uncommitted reserve escapes a
+  withdrawal whole, and a crusader cannot withdraw.
+- **Then the ground.** Take the world, or hold over it.
+- **Who gives the orders.** The player gives a side its orders when theirs is
+  the largest contingent, their officer leads it, or every other contingent on
+  it is sworn to them. Otherwise `battlePolicy`'s pieces fill in by doctrine,
+  with a seeded mixed opening.
+
+**The tick can stop** (`BattleNeedsOrders`). `beginEndTurn` journals what was
+declared and what the powers did; `finishEndTurn` re-runs the tick from the
+committed world with the choices so far, and stops at the first one missing.
+The session carries the stop (`SessionSnapshot.combat`), `POST /api/battle`
+answers it, and the tick entry records the choices (`battles`), so a fought
+battle replays exactly. `POST /api/endturn` stops only when asked (`fight`).
+
+**Rounds are more decisive than the single roll**, measured by
+`scripts/calibrate-rounds.mjs`, which fights the same battles both ways with
+no choices made. Even fights match: at 10 to 10 battleships the attacker takes
+the world 18% of the time on one roll and 15% in rounds. Clear advantages do
+not: at 15 to 10, 38% on one roll and 100% in rounds. One roll lets a bad die
+keep a beaten defender in orbit, where rounds spread the luck. No setting of
+the fire rate or the round count closes that gap.
+
+### The other side speaks before first blood
+
+Phase 3 of `docs/design-2026-12-07-combat.md`. Before the salvo of a battle
+the player commands, the tick stops at a **parley** (`BattleNeed` `parley`).
+`parleyOffers` decides which of five terms the other side would take — fight;
+they withdraw (if outmatched past their break-off ratio); you withdraw; pay
+them to leave (a price off their tonnage and share of the power, closed by a
+red line against `paid_for_peace`, charged as a compulsion); surrender the
+world (an outmatched holder of low resolve facing troops half again its
+dug-in garrison). Each closed term carries its reason. The session writes the
+speech (`parley` call kind, flavour tier, held to `plainParley`'s numbers,
+the plain line on failure), and `POST /api/battle` takes the term. A
+withdrawal costs nothing, a payment is a transfer, and a surrender is a
+cession with the garrison standing.
+
+**Every battle says how it ended** (`BattleReport.end`): `contest` (uncontested,
+terms, either side withdrew or was destroyed, stalemate), `ground` (taken,
+surrendered, thrown back, held, no lift, force spent, or none) and the parley's
+`terms`. The design's §8 has the table of which go together.
+
+### The battle screen
+
+Phase 4 of `docs/design-2026-12-07-combat.md`. End Turn asks to fight, and
+the turn stops at each battle the player commands. The screen
+(`screenMode` `combat`) takes the stage and the top of the side panel until
+the battle is settled:
+
+- **`BattleStage`** draws both sides in their bands, the defence with the
+  world behind it. While drawing up, each class of the player's is a button
+  that moves it to the next band.
+- **`BattlePanel`** asks for whatever the stop needs: the parley's terms, the
+  opening, a round's posture, fire, reserve and withdrawal, or take or hold.
+- **`src/ui/battlescreen.ts`** holds all of it as data, and is tested.
+
+**Every ending is shown before the next battle.** A stop carries the player's
+battles already settled that turn (`EngagementView.settled`), and each report
+says which side the player commanded (`BattleReport.commanded`). The client
+shows each once, and the last ones off the landed turn's briefing.
+
 ### Battles are reported, not just narrated
 
 `resolveBattle` computed the seeded roll, both might modifiers, the powers the

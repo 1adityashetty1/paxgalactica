@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { CheckResult } from '../domain/checks.js';
 import { boundPayloadsToOutcome, routeCovertAction } from '../domain/development.js';
 import {
@@ -7,7 +8,9 @@ import {
   type OpRejection,
   orderFor,
 } from '../domain/ops.js';
-import { applyOps, type TurnReport } from '../domain/reducer.js';
+import { applyOps, BattleNeedsOrders, type TurnReport } from '../domain/reducer.js';
+import type { EngagementView } from '../domain/battle.js';
+import type { SideChoicesInput } from '../domain/battle-rounds.js';
 import {
   COMPULSION_BREACH_DISSENT,
   COUNTERPARTY_BREACH_DISSENT,
@@ -1232,6 +1235,85 @@ export async function endTurn(
   /** Called as each power's answer lands, so the client need not wait for all three. */
   onReaction?: (view: ReactionView) => void,
 ): Promise<TurnOutcome> {
+  const pending = await beginEndTurn(campaign, onReaction);
+  const done = await finishEndTurn(campaign, pending);
+  if ('paused' in done) throw new Error('a turn ended without a battle screen cannot pause');
+  return done;
+}
+
+/**
+ * The end of a turn up to the tick: what was declared lands, the powers it
+ * reached answer, and the rest act on their doctrine. All of it journaled.
+ * What it said is carried to `finishEndTurn`, which may have to wait for the
+ * player's battles before time passes (`docs/design-2026-12-07-combat.md` §5).
+ */
+export const PendingTurnSchema = z.object({
+  turn: z.number().int(),
+  /** Where this turn's log begins, so its private lines stay out of the notes. */
+  logFrom: z.number().int(),
+  applied: z.number().int(),
+  reactions: z.array(z.unknown()),
+  notes: z.array(z.string()),
+  rejections: z.array(z.unknown()),
+  costUsd: z.number(),
+});
+export type PendingTurn = Omit<z.infer<typeof PendingTurnSchema>, 'reactions' | 'rejections'> & {
+  reactions: ReactionView[];
+  rejections: OpRejection[];
+};
+
+/** A turn stopped at one of the player's battles, for the battle screen. */
+export interface TurnPaused {
+  paused: EngagementView;
+  pending: PendingTurn;
+}
+
+/**
+ * Pass time. Interactive, it stops at the first choice a battle the player
+ * commands lacks, and nothing is changed: the tick is re-run from the same
+ * committed world once the choice is made.
+ */
+export async function finishEndTurn(
+  campaign: Campaign,
+  pending: PendingTurn,
+  battles: Record<string, SideChoicesInput> = {},
+  interactive = false,
+): Promise<TurnOutcome | TurnPaused> {
+  const player = campaign.state.playerFactionId;
+  let ticked: ReturnType<Campaign['tick']>;
+  try {
+    ticked = await span('tick', { turn: pending.turn }, () => campaign.tick(battles, interactive));
+  } catch (err) {
+    if (err instanceof BattleNeedsOrders) return { paused: err.view, pending };
+    throw err;
+  }
+  const notes = [...pending.notes, ...ticked.notes];
+
+  // A note the log scoped away from the player is not the player's to read
+  // either: the tick writes every power's private lines (an estate losing a
+  // seat, an operative's report) as notes and as log entries visible to that
+  // power alone, and the notes are printed in the player's feed.
+  const hidden = new Set(
+    campaign.state.eventLog
+      .slice(pending.logFrom)
+      .filter((e) => e.visibleTo && !e.visibleTo.includes(player))
+      .map((e) => e.text),
+  );
+
+  return {
+    applied: pending.applied,
+    reactions: pending.reactions,
+    notes: notes.filter((n) => !hidden.has(n)),
+    rejections: pending.rejections,
+    costUsd: pending.costUsd,
+    report: ticked.report,
+  };
+}
+
+export async function beginEndTurn(
+  campaign: Campaign,
+  onReaction?: (view: ReactionView) => void,
+): Promise<PendingTurn> {
   const notes: string[] = [];
   const rejections: OpRejection[] = [];
   let costUsd = 0;
@@ -1456,28 +1538,16 @@ export async function endTurn(
     }
   });
 
-  // Time passes last, so orders started this turn do not immediately progress.
-  const ticked = await span('tick', { turn }, () => campaign.tick());
-  notes.push(...ticked.notes);
-
-  // A note the log scoped away from the player is not the player's to read
-  // either: the tick writes every power's private lines (an estate losing a
-  // seat, an operative's report) as notes and as log entries visible to that
-  // power alone, and the notes are printed in the player's feed.
-  const hidden = new Set(
-    campaign.state.eventLog
-      .slice(logFrom)
-      .filter((e) => e.visibleTo && !e.visibleTo.includes(player))
-      .map((e) => e.text),
-  );
-
+  // Time passes last, so orders started this turn do not immediately progress
+  // — in `finishEndTurn`, which may first have battles to fight.
   return {
+    turn,
+    logFrom,
     applied: committed.applied,
     reactions: reactionViews,
-    notes: notes.filter((n) => !hidden.has(n)),
+    notes,
     rejections,
     costUsd,
-    report: ticked.report,
   };
 }
 

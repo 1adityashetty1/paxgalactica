@@ -19,7 +19,7 @@ const apply = (s: WorldState, ops: OpInput[], path: 'declared' | 'organise' = 'd
   expect(out.rejections).toEqual([]);
   return out;
 };
-const calm = { randomEvents: false };
+const calm = { randomEvents: false, battleRules: { roundedBattles: false } };
 const until = (s: WorldState, done: (s: WorldState) => boolean): WorldState => {
   for (let i = 0; i < 6 && !done(s); i++) s = tickTurn(s, calm).state;
   return s;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { Faction } from '../domain/state.js';
 import {
   atThisTable,
   ConcessionSchema,
@@ -503,6 +504,43 @@ export async function dressRimEvent(
   });
   const line = res.value.line.trim();
   return { line: flavourKeepsTheFacts(plain, line) ? line : null, costUsd: res.costUsd };
+}
+
+export const ParleySpeechSchema = z.object({
+  speech: z.string().min(1).max(420),
+});
+
+/**
+ * What the other side says before first blood (`docs/design-2026-12-07-combat.md`
+ * §3), in its own voice. The terms it would take are decided in code and
+ * arrive as a plain line; the speech is held to that line's numbers, and the
+ * plain line stands when the speech fails it or the call fails.
+ */
+export async function parleySpeech(
+  faction: Faction,
+  speaker: string,
+  site: string,
+  plain: string,
+  terms: readonly { term: string; open: boolean; price?: number; why?: string }[],
+): Promise<{ speech: string | null; costUsd: number }> {
+  const res = await callStructured({
+    kind: 'parley',
+    label: 'parley',
+    system: loadPrompt('parley'),
+    user: [
+      `SPEAKER: ${speaker}, for ${faction.name}`,
+      `WHERE: over ${site}`,
+      `THEIR VOICE:\n${serializeCharacter(faction, { sample: false })}`,
+      `TERMS (settled; offer only the open ones):\n${terms
+        .map((t) => `- ${t.term}: ${t.open ? 'open' : `closed (${t.why ?? 'no'})`}${t.price !== undefined ? `, price ${t.price}` : ''}`)
+        .join('\n')}`,
+      `PLAIN LINE (settled fact): ${plain}`,
+    ].join('\n\n'),
+    schema: ParleySpeechSchema,
+    maxRetries: 1,
+  });
+  const speech = res.value.speech.trim();
+  return { speech: flavourKeepsTheFacts(plain, speech) ? speech : null, costUsd: res.costUsd };
 }
 
 export const ReconcileSchema = z.object({

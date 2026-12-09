@@ -28,6 +28,9 @@ import {
   type WorldState,
 } from '../src/domain/state.js';
 
+/** These pin the single exchange: the rule for every battle the player is not in. */
+const ONE_EXCHANGE = { battleRules: { roundedBattles: false } };
+
 // Worlds keep no regard here: these pin the battle's arithmetic, and a world
 // taken or held in a fixture would otherwise go restless on the same tick and
 // rise (see `regard.ts`). Cleared rather than re-valued, as the dissent and
@@ -55,8 +58,8 @@ function land(setup: (s: WorldState) => void, force: ShipStack) {
     },
   ]);
   expect(issued.rejections).toHaveLength(0);
-  let r = tickTurn(issued.state);
-  while (r.state.pendingOrders.some((o) => o.id === 'ord-0-0')) r = tickTurn(r.state);
+  let r = tickTurn(issued.state, ONE_EXCHANGE);
+  while (r.state.pendingOrders.some((o) => o.id === 'ord-0-0')) r = tickTurn(r.state, ONE_EXCHANGE);
   return r;
 }
 

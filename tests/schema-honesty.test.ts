@@ -125,6 +125,13 @@ const HONEST: Record<string, { schema: z.ZodType; answers: Record<string, unknow
     schema: callsModule.EventFlavourSchema,
     answers: { 'one line': { line: 'The lanes past Shalka go quiet, and the pilots drink.' } },
   },
+  ParleySpeechSchema: {
+    schema: callsModule.ParleySpeechSchema,
+    answers: {
+      'a refusal': { speech: 'We hold this orbit. Turn back now and nobody need die.' },
+      'a price': { speech: 'Pay 180 and we leave without a shot. Refuse, and we will see whose guns are better.' },
+    },
+  },
   ReconcileSchema: {
     schema: callsModule.ReconcileSchema,
     answers: { 'a story rewritten': { narrative: 'The order went out, and the yards were not paid for.' } },

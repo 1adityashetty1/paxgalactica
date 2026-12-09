@@ -17,14 +17,41 @@ import {
   MAX_COMMITMENT_INCOME,
   MAX_COMMITMENT_SHARE,
 } from './arbitration.js';
-import { BREACH_PRICES, LEGACY_BREACH_PRICES, REGARD_BECAUSE, breachCharges, giftRegard, type Act, type ActKind, type Breach, type BreachKind, type BreachPrice } from './acts.js';
+import { BREACH_PRICES, LEGACY_BREACH_PRICES, REGARD_BECAUSE, breachCharges, giftRegard, linesCrossed, type Act, type ActKind, type Breach, type BreachKind, type BreachPrice } from './acts.js';
 import type {
   BattleOutcome,
   BattleReport,
   BattleOfficer,
   BattleRound,
+  BattleEnd,
+  BattleTactics,
   Contingent,
+  EngagementContingent,
+  EngagementView,
 } from './battle.js';
+import {
+  ANSWERS,
+  APPROACHES,
+  SideChoicesSchema,
+  deploy,
+  fightRounds,
+  parleyOffers,
+  policyAnswer,
+  policyApproach,
+  policyDeployment,
+  policyOrders,
+  rejoin,
+  type Answer,
+  type Approach,
+  type ParleyChoice,
+  type ParleyOffer,
+  type Positions,
+  MAX_ROUNDS,
+  type RoundOrders,
+  type RoundRecord,
+  type RoundSide,
+  type SideChoicesInput,
+} from './battle-rounds.js';
 import { driftingCompulsions } from './compulsions.js';
 import {
   instalment,
@@ -353,6 +380,7 @@ import {
   isGuestOf,
   fleetStrengthOf,
   canSubornAt,
+  COMPULSION_BREACH_DISSENT,
   COMPULSION_DRIFT_DISSENT,
   DEFENSIVE_GARRISON_BONUS,
   EXPANSIONIST_LIFT_SHARE,
@@ -739,6 +767,45 @@ let breachTable: Record<BreachKind, BreachPrice> = BREACH_PRICES;
 let hideSeenSecrets = true;
 /** `LegacyRules.operativeRollsReadTheLog`, scoped the way `breachTable` is. */
 let saltWithLog = true;
+
+/** The player's recorded battle choices, by battle id, scoped to one `tickTurn`. */
+let combatChoices: Record<string, SideChoicesInput> | undefined;
+/** Whether a missing player choice stops the tick rather than being filled by doctrine. */
+let combatInteractive = false;
+
+/** What a battle the player commands still needs from them. */
+export interface BattleNeed {
+  what: 'parley' | 'opening' | 'round' | 'ground';
+  /** The round whose orders are wanted; 0 for the opening and the ground. */
+  round: number;
+}
+
+/**
+ * Thrown out of an interactive `tickTurn` when a battle the player commands
+ * needs a choice that was not recorded. The tick is thrown away: it is pure
+ * and cheap, so the caller records the choice and runs it again from the same
+ * committed world (`docs/design-2026-12-07-combat.md` §5).
+ */
+export class BattleNeedsOrders extends Error {
+  constructor(
+    readonly battleId: string,
+    readonly systemId: string,
+    readonly side: 'attack' | 'defend',
+    readonly need: BattleNeed,
+    readonly view: EngagementView,
+  ) {
+    super(`battle ${battleId} needs the player's ${need.what}${need.round > 0 ? ` for round ${need.round}` : ''}`);
+    this.name = 'BattleNeedsOrders';
+  }
+}
+
+/** How a tick fights the player's battles. */
+export interface CombatInput {
+  /** The player's choices so far, by battle id (`<system>:<turn>`). */
+  choices?: Record<string, SideChoicesInput>;
+  /** Stop at the first missing choice (`BattleNeedsOrders`) instead of filling it by doctrine. */
+  interactive?: boolean;
+}
 
 /**
  * The last word in the event log, bare of punctuation: what an operative's
@@ -3626,6 +3693,11 @@ export interface BattleRules {
   callToArms?: boolean;
   /** A world stormed takes what stands on it. Set from `LegacyRules.assetsGoWithWorld`. */
   assetsGoWithWorld?: boolean;
+  /**
+   * The player's battles are fought in rounds, with their choices
+   * (`battle-rounds.ts`). Journal version 40.
+   */
+  roundedBattles?: boolean;
 }
 
 /**
@@ -11125,7 +11197,11 @@ export interface TickResult extends Omit<ApplyResult, 'acts' | 'ended'> {
  * originates.
  */
 /** Advance one turn. Sets `scopeEngineNotes` for the journal's rules; see `applyOps`. */
-export function tickTurn(input: WorldState, legacy: LegacyRules = {}): TickResult {
+export function tickTurn(input: WorldState, legacy: LegacyRules = {}, combat: CombatInput = {}): TickResult {
+  const outerChoices = combatChoices;
+  const outerInteractive = combatInteractive;
+  combatChoices = combat.choices;
+  combatInteractive = combat.interactive ?? false;
   const outer = scopeEngineNotes;
   const outerOrders = scopeOrderLines;
   const outerHeat = runHeat;
@@ -11154,6 +11230,8 @@ export function tickTurn(input: WorldState, legacy: LegacyRules = {}): TickResul
       return out;
     });
   } finally {
+    combatChoices = outerChoices;
+    combatInteractive = outerInteractive;
     endedOut = outerEnded;
     actsOut = outerActs;
     scopeEngineNotes = outer;
@@ -12679,9 +12757,18 @@ function tickTurnUnderRules(input: WorldState, legacy: LegacyRules): TickResult 
   // worlds are attacked in it.
   const pactsAnswered = new Set<string>();
   for (const [systemId, orders] of landings) {
-    const { note: outcome, report: battle } = resolveBattle(
-      state, systemId, orders, hostages, { ...battleRules, assetsGoWithWorld: worldTakesAssets }, pactsAnswered,
-    );
+    let fought: ReturnType<typeof resolveBattle>;
+    try {
+      fought = resolveBattle(
+        state, systemId, orders, hostages, { ...battleRules, assetsGoWithWorld: worldTakesAssets }, pactsAnswered,
+      );
+    } catch (err) {
+      // The screen shows how each of the player's battles ended before the
+      // next one's parley, so a stop carries the ones already settled.
+      if (err instanceof BattleNeedsOrders) err.view.settled = report.battles.filter((b) => b.commanded);
+      throw err;
+    }
+    const { note: outcome, report: battle } = fought;
     notes.push(outcome);
     report.arrivals.push(outcome);
     if (battle) report.battles.push(battle);
@@ -13621,6 +13708,7 @@ function resolveBattle(
     assetsGoWithWorld: worldTakesAssets = true,
     stationBesidePeers = true,
     stationAlone = true,
+    roundedBattles = true,
   } = rules;
   const target = state.systems.find((s) => s.id === systemId);
   if (!target) {
@@ -13670,6 +13758,14 @@ function resolveBattle(
   const escapedWith = new Map<string, boolean>();
   /** Who led each side, once the sides are drawn up; null where nobody did. */
   let leaders: { attack: string | null; defend: string | null } | null = null;
+  /** How a battle fought in rounds was opened, for the report. */
+  let tactics: BattleTactics | null = null;
+  /** How it ended, set at every exit (`BattleEnd`). */
+  const endState: BattleEnd = { contest: 'uncontested', ground: null, terms: null };
+  /** Which side the player commanded, once that is known; read when the report is written. */
+  let commandedOf = (): 'attack' | 'defend' | null => null;
+  /** Allies whose hulls answered the player's call to arms: theirs to command. */
+  const sworn = new Set<string>();
 
   /** Close the engagement: snapshot the result and hand back both forms. */
   const finish = (note: string): BattleOutcomeResult => {
@@ -13762,6 +13858,9 @@ function resolveBattle(
       commandersFired,
       officers: fielded,
       ...(leaders ? { leaders } : {}),
+      ...(tactics ? { tactics } : {}),
+      ...(commandedOf() ? { commanded: commandedOf()! } : {}),
+      end: { ...endState },
       holderBefore: holder,
       holderAfter: target.controllerFactionId,
       garrisonBefore,
@@ -14078,6 +14177,7 @@ function resolveBattle(
       answered.add(treaty.id);
       const sent = drawPledge(state, ally, pledged, target);
       if (hullsIn(sent) <= 0) continue;
+      if (holder === state.playerFactionId) sworn.add(ally);
       addStackAt(target, ally, sent);
       const existing = defenders.find(([id]) => id === ally);
       if (existing) existing[1] = mergeStacks(existing[1], sent);
@@ -14211,6 +14311,7 @@ function resolveBattle(
       attackers: sideOf(attackShare, attackSnapshot),
       defenders: [], note,
     });
+    endState.ground = 'taken';
     return finish(note);
   }
 
@@ -14386,6 +14487,292 @@ function resolveBattle(
   };
   const notes: string[] = [];
 
+  /**
+   * The defenders break off, each to its own nearest holding. `escapeOf` is
+   * what gets clear of a contingent: the single exchange bleeds the whole
+   * stack, the rounds leave an uncommitted reserve intact.
+   */
+  const defendersFlee = (escapeOf: (id: string, present: ShipStack) => ShipStack): number => {
+    let lost = 0;
+    for (const [id, present] of defenders) {
+      const escaped = escapeOf(id, present);
+      lost += hullsIn(present) - hullsIn(escaped);
+      const theirFleets = standingShares(target, id);
+      setStackAt(target, id, {});
+      const refuge = fleetBases(state, id).find(
+        (x) => x.id !== target.id && x.controllerFactionId === id,
+      );
+      if (refuge && hullsIn(escaped) > 0) landAs(refuge, id, escaped, theirFleets);
+      // They leave with their own contingent. With nowhere to run they stay in
+      // orbit over a world they no longer holds, which is exactly what the
+      // ships that had no refuge do.
+      for (const entry of onField) {
+        if (entry.side === 'defend' && entry.officer.factionId === id) {
+          entry.lands = refuge?.id ?? target.id;
+          escapedWith.set(entry.officer.id, refuge !== undefined && hullsIn(escaped) > 0);
+        }
+      }
+    }
+    return lost;
+  };
+  /** The coalition withdraws, each contingent back down its own path. */
+  const attackersFallBack = (escapeOf: (order: PendingOrder) => { from: ShipStack; escaped: ShipStack }): number => {
+    let lost = 0;
+    for (const order of orders) {
+      if (!attackerIds.has(order.factionId)) continue;
+      const { from, escaped } = escapeOf(order);
+      lost += hullsIn(from) - hullsIn(escaped);
+      const fallback = order.path[Math.max(0, order.path.length - 2)] ?? order.originId;
+      const refuge = state.systems.find((x) => x.id === fallback);
+      if (refuge && hullsIn(escaped) > 0) {
+        withFleet(order.factionId, order.fleet, () => addStackAt(refuge, order.factionId, escaped));
+      }
+      // An officer falls back down the path their own fleet took, not the
+      // coalition's — one shared refuge would land them all on one world.
+      for (const entry of onField) {
+        if (entry.side === 'attack' && order.officers.includes(entry.officer.id)) {
+          entry.lands = refuge?.id ?? order.originId;
+          escapedWith.set(entry.officer.id, refuge !== undefined && hullsIn(escaped) > 0);
+        }
+      }
+    }
+    return lost;
+  };
+
+  /* ---------- The player's battles are fought in rounds ---------- */
+  //
+  // Journal version 40 (`docs/design-2026-12-07-combat.md`). Everything above
+  // and below the fight in orbit is shared; only the orbital step differs, so
+  // the two cannot drift on officers, pacts, the landing or the report.
+  const player = state.playerFactionId;
+  const playerSide: 'attack' | 'defend' | null = !roundedBattles
+    ? null
+    : attackerIds.has(player)
+      ? 'attack'
+      : defenders.some(([id]) => id === player)
+        ? 'defend'
+        : null;
+  const battleId = `${systemId}:${state.turn}`;
+  /**
+   * Whether the player gives a side its orders: theirs is the largest
+   * contingent, or their officer leads it, or every other contingent on it is
+   * sworn to them by treaty. Otherwise an ally runs the side by its doctrine.
+   */
+  const commands = (side: 'attack' | 'defend'): boolean => {
+    if (side !== playerSide) return false;
+    const ids = side === 'attack' ? [...attackShare.keys()] : defenders.map(([id]) => id);
+    const largest = side === 'attack' ? largestAttacker : largestDefender;
+    const lead = side === 'attack' ? attackOfficer : defendOfficer;
+    return largest === player || lead?.factionId === player || ids.every((id) => id === player || sworn.has(id));
+  };
+  commandedOf = () => (playerSide !== null && commands(playerSide) ? playerSide : null);
+  const recorded = combatChoices?.[battleId];
+  const chosen = recorded ? SideChoicesSchema.parse(recorded) : undefined;
+  /** The player's choice where they command the side; the side's doctrine otherwise. */
+  const decide = <T,>(
+    side: 'attack' | 'defend',
+    given: T | undefined,
+    need: BattleNeed,
+    fallback: () => T,
+    view: (need: BattleNeed) => EngagementView,
+  ): T => {
+    if (!commands(side)) return fallback();
+    if (given !== undefined) return given;
+    if (combatInteractive) throw new BattleNeedsOrders(battleId, systemId, side, need, view(need));
+    return fallback();
+  };
+  /** Where the battle stands, for the screen that asks the player's next choice. */
+  const engagementView = (
+    need: BattleNeed,
+    at: {
+      attack: Map<string, ShipStack | Positions>;
+      defend: Map<string, ShipStack | Positions>;
+      approach?: Approach;
+      answer?: Answer;
+      committed?: { attack: boolean; defend: boolean };
+      fought?: BattleRound[];
+      troops?: number;
+      terms?: ParleyOffer[];
+      speaker?: string | null;
+      speakerFactionId?: string | null;
+    },
+  ): EngagementView => {
+    const contingents = (m: Map<string, ShipStack | Positions>): EngagementContingent[] =>
+      [...m].map(([id, v]) => {
+        const positioned = 'van' in v && 'reserve' in v && typeof v.van === 'object';
+        const stack = positioned ? rejoin(v as Positions) : (v as ShipStack);
+        return {
+          factionId: id,
+          factionName: nameOf(id),
+          stack,
+          ...(positioned ? { positions: v as Positions } : {}),
+        };
+      });
+    const side = playerSide!;
+    return {
+      battleId,
+      siteId: systemId,
+      siteName: target.name,
+      turn: state.turn,
+      side,
+      need,
+      terms: at.terms ?? [],
+      speaker: at.speaker ?? null,
+      speakerFactionId: at.speakerFactionId ?? null,
+      speech: null,
+      holder,
+      garrison: target.garrison,
+      garrisonMax: target.garrisonMax,
+      attackers: contingents(at.attack),
+      defenders: contingents(at.defend),
+      attackMod,
+      defendMod,
+      approach: at.approach ?? null,
+      answer: at.answer ?? null,
+      committed: at.committed ?? { attack: false, defend: false },
+      rounds: at.fought ?? [],
+      maxRounds: MAX_ROUNDS,
+      mayWithdraw:
+        side === 'attack'
+          ? attackEthic !== 'crusading'
+          : !(holderEthic === 'crusading' || (holder !== null && refusesToBreakOff(state, holder))),
+      troops: at.troops ?? 0,
+      settled: [],
+    };
+  };
+
+  /* ---------- The parley, before first blood ---------- */
+  //
+  // The other side speaks once, before anything is fired
+  // (`docs/design-2026-12-07-combat.md` §3). Which terms it would take is
+  // decided here, in code (`parleyOffers`); the speech is written around that
+  // afterwards, so what is said and what happens cannot disagree.
+  let parleySettled = false;
+  if (
+    playerSide !== null &&
+    defenceForce > 0 &&
+    weightOfSide(defenders.map(([, st]) => st)) > 0 &&
+    weightOfSide(attackShare.values()) > 0
+  ) {
+    const enemySide = playerSide === 'attack' ? 'defend' : 'attack';
+    const attackPowered = weightOfSide(attackShare.values()) * (1 + attackMod / 20);
+    const defendPowered = weightOfSide(defenders.map(([, st]) => st)) * (1 + defendMod / 20);
+    const enemyLeader = enemySide === 'attack' ? largestAttacker : largestDefender;
+    const enemyOfficer = enemySide === 'attack' ? attackOfficer : defendOfficer;
+    const enemyFaction = state.factions.find((f) => f.id === enemyLeader);
+    const speaker = enemyOfficer?.name ?? (enemyFaction ? `${enemyFaction.title} of ${enemyFaction.name}` : null);
+    const payLine = enemyLeader
+      ? linesCrossed(state.factions, [{ kind: 'paid_for_peace', actor: player, with: [enemyLeader], opIndex: -1 }], [player])[0]
+      : undefined;
+    const defenderStandsFast = holderEthic === 'crusading' || (holder !== null && refusesToBreakOff(state, holder));
+    const surrenderTroops = [...attackShare.entries()].reduce((n, [id, st]) => n + (holding.has(id) ? 0 : carryOf(st)), 0);
+    const offers = parleyOffers({
+      side: playerSide,
+      playerPower: playerSide === 'attack' ? attackPowered : defendPowered,
+      enemyPower: playerSide === 'attack' ? defendPowered : attackPowered,
+      enemySize:
+        enemySide === 'attack'
+          ? [...attackShare.values()].reduce((n, st) => n + tonsIn(st), 0)
+          : defenders.reduce((n, [, st]) => n + tonsIn(st), 0),
+      playerMayWithdraw: playerSide === 'attack' ? attackEthic !== 'crusading' : !defenderStandsFast,
+      enemyMayWithdraw: enemySide === 'attack' ? attackEthic !== 'crusading' : !defenderStandsFast,
+      enemyBreakAt: enemySide === 'defend' && holder !== null ? breakOffRatio(state, holder) : 2,
+      playerPurse: state.factions.find((f) => f.id === player)?.credits ?? 0,
+      payForbidden: payLine?.kind === 'red_line' ? payLine.principle : null,
+      surrender:
+        playerSide === 'attack' && holder !== null && holder !== player && defenders.some(([id]) => id === holder)
+          ? {
+              troops: surrenderTroops * (1 + attackMod / 20),
+              garrisonEffective:
+                holderEthic === 'defensive' ? Math.round(target.garrison * DEFENSIVE_GARRISON_BONUS) : target.garrison,
+              holderResolveMod: statModifier(effectiveStats(state, holder).resolve),
+              holderCrusading: holderEthic === 'crusading',
+            }
+          : null,
+      pricePerSize: CREDITS_PER_TON,
+    });
+    const settled = decide<ParleyChoice>(
+      playerSide,
+      chosen?.parley,
+      { what: 'parley', round: 0 },
+      () => ({ term: 'fight' }),
+      (need) =>
+        engagementView(need, {
+          attack: new Map(attackShare),
+          defend: new Map(defenders.map(([id]) => [id, stackAt(target, id)])),
+          terms: offers,
+          speaker,
+          speakerFactionId: enemyLeader,
+        }),
+    );
+    const offer = offers.find((o) => o.term === settled.term);
+    const paid = settled.term === 'pay' ? Math.max(settled.pay ?? 0, offer?.price ?? 0) : 0;
+    if (offer?.open && settled.term !== 'fight') {
+      parleySettled = true;
+      endState.contest = 'terms';
+      endState.terms = settled.term;
+      const enemyName = enemyLeader ? nameOf(enemyLeader) : 'the other side';
+      const playerName = nameOf(player);
+      if (settled.term === 'pay' && enemyLeader) {
+        const payer = state.factions.find((f) => f.id === player)!;
+        const payee = state.factions.find((f) => f.id === enemyLeader)!;
+        const amount = Math.min(paid, payer.credits);
+        payer.credits -= amount;
+        payee.credits += amount;
+        if (payLine?.kind === 'compulsion') {
+          const before = payer.dissent;
+          payer.dissent = Math.min(100, before + COMPULSION_BREACH_DISSENT);
+          logEvent(
+            state, 'system',
+            `${payer.name}: dissent +${payer.dissent - before} (now ${payer.dissent}/100) — paid ${enemyName} to leave the field: ${payLine.principle}`,
+            player, [player],
+          );
+        }
+      }
+      // Who leaves the field. Nobody has fired, so nobody is bled.
+      const enemyLeaves = settled.term === 'they_withdraw' || settled.term === 'pay' || settled.term === 'surrender';
+      const leaving: 'attack' | 'defend' = enemyLeaves ? enemySide : playerSide;
+      const said =
+        settled.term === 'pay'
+          ? `${playerName} pays ${enemyName} ${paid} to leave the field over ${target.name} before a shot is fired.`
+          : settled.term === 'surrender'
+            ? say`${enemyName} gives ${target.name} up to ${playerName} before a shot is fired; its garrison of ${target.garrison} stands down and its {groups} withdraw.`
+            : leaving === 'attack'
+              ? `${coalition} ${verb('stands', 'stand')} off ${target.name} and ${verb('withdraws', 'withdraw')} without a fight.`
+              : `${defenders.map(([id]) => nameOf(id)).join(' and ')} ${defenders.length > 1 ? 'withdraw' : 'withdraws'} from over ${target.name} without a fight.`;
+      notes.push(said);
+      if (leaving === 'defend') {
+        defendersFlee((_id, present) => present);
+        defenceForce = 0;
+        defendSnapshot = new Map();
+      } else {
+        const firstOrder = new Map<string, string>();
+        for (const o of orders) if (attackerIds.has(o.factionId) && !firstOrder.has(o.factionId)) firstOrder.set(o.factionId, o.id);
+        attackersFallBack((order) =>
+          firstOrder.get(order.factionId) === order.id
+            ? { from: attackShare.get(order.factionId) ?? {}, escaped: attackShare.get(order.factionId) ?? {} }
+            : { from: {}, escaped: {} },
+        );
+        for (const [id] of attackShare) attackShare.set(id, {});
+        logEvent(state, 'order', said, attackers[0]![0]);
+        return finish(said);
+      }
+      if (settled.term === 'surrender') {
+        // A cession under the guns: the garrison changes sides intact, as a
+        // signed cession's does, and the coalition takes station overhead.
+        const owner = largestAttacker!;
+        target.controllerFactionId = owner;
+        const seatNote = onWorldChangesHands(state, target, holder, 'cession', () => mintId(state, 'ast'));
+        if (seatNote) logEvent(state, 'system', seatNote, owner);
+        if (worldTakesAssets) assetsGoWithWorld(state, target, owner);
+        for (const [id, st] of attackShare) land(id, st);
+        endState.ground = 'surrendered';
+        logEvent(state, 'order', said, owner);
+        return finish(said);
+      }
+    }
+  }
+
   /* ---------- Phase 0: the torpedo strike ---------- */
   //
   // Boats fire before the fleets close, and this is the whole of what they do:
@@ -14414,7 +14801,7 @@ function resolveBattle(
     deep: pastScreen(firing, targetSide),
   });
 
-  {
+  if (!parleySettled) {
     const attackerStacks = [...attackShare.values()];
     const defenderStacks = defenders.map(([, st]) => st);
     const onDefenders = strikeOn(attackerStacks, defenderStacks, 'attack');
@@ -14513,6 +14900,7 @@ function resolveBattle(
     }
   }
 
+
   /* ---------- Phase 1: fleet battle ---------- */
   const attackWeight = weightOfSide(attackShare.values());
   const defendWeight = weightOfSide(defenders.map(([, st]) => st));
@@ -14545,6 +14933,7 @@ function resolveBattle(
     });
     attackSnapshot = new Map(attackShare);
     defendSnapshot = new Map();
+    endState.contest = 'defender_destroyed';
     defenceForce = 0;
   } else if (defenceForce > 0 && attackWeight === 0 && defendWeight > 0) {
     let lost = 0;
@@ -14562,7 +14951,202 @@ function resolveBattle(
       defenders: sideOf(new Map(defenders), defendSnapshot),
       note,
     });
+    endState.contest = 'attacker_destroyed';
     return finish(note);
+  } else if (defenceForce > 0 && defendWeight > 0 && playerSide !== null) {
+    const salt = `combat:${systemId}:${state.turn}:${combatants.join(',')}`;
+    const attackStack = [...attackShare.values()].reduce((a, b) => mergeStacks(a, b), {} as ShipStack);
+    const defendEthic = ethicOfFaction(largestDefender);
+    const opening = chosen?.opening;
+    const drawnUp = (need: BattleNeed): EngagementView =>
+      engagementView(need, {
+        attack: new Map(attackShare),
+        defend: new Map(defenders.map(([id]) => [id, stackAt(target, id)])),
+        // The salvo, if one ran in: its losses are on the board already.
+        fought: [...rounds],
+      });
+    const approach = decide<Approach>(
+      'attack',
+      opening && (APPROACHES as readonly string[]).includes(opening) ? (opening as Approach) : undefined,
+      { what: 'opening', round: 0 },
+      () => policyApproach(attackEthic, attackStack, state.turn, salt),
+      drawnUp,
+    );
+    const answer = decide<Answer>(
+      'defend',
+      opening && (ANSWERS as readonly string[]).includes(opening) ? (opening as Answer) : undefined,
+      { what: 'opening', round: 0 },
+      () => policyAnswer(defendEthic, state.turn, salt),
+      drawnUp,
+    );
+    const aDeploy = commands('attack') ? (chosen?.deployment ?? {}) : policyDeployment(approach, attackStack);
+    const dDeploy = commands('defend') ? (chosen?.deployment ?? {}) : {};
+    const defenderStands = holderEthic === 'crusading' || (holder !== null && refusesToBreakOff(state, holder));
+    const attackSide: RoundSide = {
+      contingents: new Map([...attackShare].map(([id, st]) => [id, deploy(st, aDeploy, approach === 'flank')])),
+      mod: attackMod,
+      mayWithdraw: attackEthic !== 'crusading',
+      breakAt: 2,
+    };
+    const defendSide: RoundSide = {
+      contingents: new Map(defenders.map(([id]) => [id, deploy(stackAt(target, id), dDeploy, false)])),
+      mod: defendMod,
+      mayWithdraw: !defenderStands,
+      breakAt: holder === null ? 2 : breakOffRatio(state, holder),
+    };
+    tactics = {
+      approach,
+      answer,
+      commanded: commands('attack') ? 'attack' : commands('defend') ? 'defend' : null,
+      deployment: { attack: aDeploy, defend: dDeploy },
+    };
+    const hullsOf = (m: Map<string, ShipStack>): number => [...m.values()].reduce((n, st) => n + hullsIn(st), 0);
+    /** A round as the report carries it, and the line it reads as. */
+    const asReported = (rec: RoundRecord): BattleRound => {
+      const aLost = hullsOf(rec.before.attack) - hullsOf(rec.after.attack);
+      const dLost = hullsOf(rec.before.defend) - hullsOf(rec.after.defend);
+      const said =
+        rec.kind === 'range'
+          ? say`Round ${rec.round} over ${target.name}, at range: {munitions} on both sides; ${coalition} ${verb('loses', 'lose')} ${ships(aLost)}, the defenders lose ${dLost}.`
+          : rec.kind === 'exchange'
+            ? say`Round ${rec.round} over ${target.name}: ${coalition} ${verb('loses', 'lose')} ${ships(aLost)}, the defenders lose ${dLost}.`
+            : '';
+      return {
+        turn: state.turn,
+        phase: rec.kind === 'range' ? 'strike' : 'orbital',
+        outcome:
+          rec.kind === 'range' ? 'torpedo_strike'
+          : rec.kind === 'attacker_withdrew' ? 'attacker_driven_off'
+          : rec.kind === 'defender_withdrew' ? 'defender_broke_off'
+          : 'exchange',
+        attackPower: Math.round(rec.attackFire),
+        defendPower: Math.round(rec.defendFire),
+        assault: 0, garrison: 0, garrisonEffective: 0,
+        attackers: sideOf(rec.after.attack, rec.before.attack),
+        defenders: sideOf(rec.after.defend, rec.before.defend),
+        note: said,
+        round: rec.round,
+        roll: rec.roll,
+        orders: rec.orders,
+      };
+    };
+    const fought = fightRounds({
+      attack: attackSide,
+      defend: defendSide,
+      approach,
+      answer,
+      salt,
+      turn: state.turn,
+      ordersFor: (side, r, view, soFar) =>
+        decide<RoundOrders>(
+          side,
+          chosen?.rounds[r - 1],
+          { what: 'round', round: r },
+          () => policyOrders(side, side === 'attack' ? attackSide : defendSide, view),
+          (need) =>
+            engagementView(need, {
+              attack: soFar.attack,
+              defend: soFar.defend,
+              approach,
+              answer,
+              committed: soFar.committed,
+              fought: [...rounds, ...soFar.rounds.map(asReported)],
+            }),
+        ),
+    });
+    for (const rec of fought.rounds) {
+      const reported = asReported(rec);
+      if (reported.note) notes.push(reported.note);
+      rounds.push(reported);
+    }
+
+    // What is left goes back on the board, positions folded away.
+    for (const [id, p] of fought.attack) attackShare.set(id, rejoin(p));
+    for (const [i, [id]] of defenders.entries()) {
+      const p = fought.defend.get(id);
+      if (!p) continue;
+      setStackAt(target, id, rejoin(p));
+      defenders[i] = [id, stackAt(target, id)];
+    }
+    defenceForce = defenders.reduce((n, [id]) => n + hullsAt(target, id), 0);
+    attackSnapshot = new Map(attackShare);
+    defendSnapshot = new Map(defenders);
+
+    // A withdrawal is bled on the last round's roll, and an uncommitted
+    // reserve was never in the fight: it leaves whole.
+    const last = fought.rounds[fought.rounds.length - 1];
+    if (last) retreatLossPct = 10 + ((21 - last.roll) % 6) * 5;
+    const escapeFrom = (p: Positions, committed: boolean, side: 'attack' | 'defend'): ShipStack => {
+      const fighting = mergeStacks(mergeStacks(p.van, p.line), mergeStacks(p.wing, committed ? p.reserve : {}));
+      return mergeStacks(bleed(fighting, side), committed ? {} : p.reserve);
+    };
+
+    /**
+     * What broke off, written onto the last round: the bleed of a withdrawal
+     * is taken after the round is recorded, and a round that read "lost 0"
+     * beside a line saying two were lost getting clear is a report at odds
+     * with itself.
+     */
+    const escapedOnLastRound = (side: 'attackers' | 'defenders', left: Map<string, ShipStack>): void => {
+      const rec = rounds[rounds.length - 1];
+      if (!rec || rec.round === undefined) return;
+      for (const c of rec[side]) {
+        const st = left.get(c.factionId);
+        if (!st) continue;
+        c.stackAfter = normaliseStack(st);
+        c.after = hullsIn(st);
+      }
+    };
+
+    if (fought.end === 'defender_withdrew') {
+      endState.contest = 'defender_withdrew';
+      const fled = new Map<string, ShipStack>();
+      const lost = defendersFlee((id, present) => {
+        const p = fought.defend.get(id);
+        const out = p ? escapeFrom(p, fought.committed.defend, 'defend') : bleed(present, 'defend');
+        fled.set(id, out);
+        return out;
+      });
+      escapedOnLastRound('defenders', fled);
+      beatenSide = 'defend';
+      const broke = say`${defenders.map(([id]) => nameOf(id)).join(' and ')} ${defenders.length > 1 ? 'break' : 'breaks'} off over ${target.name}, losing ${lost} {unit_alt}${lost === 1 ? '' : 's'}.`;
+      notes.push(broke);
+      if (rounds.length > 0) rounds[rounds.length - 1]!.note = broke;
+      defenceForce = 0;
+    } else if (fought.end === 'defender_destroyed') {
+      endState.contest = 'defender_destroyed';
+      // Nothing left that can shoot: what is still afloat is destroyed where it lies.
+      for (const [id] of defenders) setStackAt(target, id, {});
+      defenceForce = 0;
+      beatenSide = 'defend';
+    } else if (fought.end === 'attacker_withdrew' || fought.end === 'attacker_destroyed') {
+      endState.contest = fought.end;
+      beatenSide = 'attack';
+      // One survivor stack a power, down the path of its first voyage here.
+      const firstOrder = new Map<string, string>();
+      for (const o of orders) if (attackerIds.has(o.factionId) && !firstOrder.has(o.factionId)) firstOrder.set(o.factionId, o.id);
+      const fellBack = new Map<string, ShipStack>();
+      const lost = attackersFallBack((order) => {
+        if (firstOrder.get(order.factionId) !== order.id) return { from: {}, escaped: {} };
+        const p = fought.attack.get(order.factionId);
+        // What was left after the rounds: their losses are in the rounds' own lines.
+        const from = attackShare.get(order.factionId) ?? {};
+        const escaped = !p || fought.end === 'attacker_destroyed' ? {} : escapeFrom(p, fought.committed.attack, 'attack');
+        fellBack.set(order.factionId, escaped);
+        return { from, escaped };
+      });
+      escapedOnLastRound('attackers', fellBack);
+      for (const [id] of attackShare) attackShare.set(id, {});
+      const note =
+        fought.end === 'attacker_destroyed'
+          ? say`${coalition}'s attack on ${target.name} is destroyed in {presence}${lost > 0 ? `; the last ${ships(lost)} with nothing left to fight are lost` : ''}.`
+          : `${coalition}'s attack on ${target.name} breaks off, losing ${ships(lost)}.`;
+      logEvent(state, 'order', `${notes.join(' ')} ${note}`.trim(), attackers[0]![0]);
+      if (rounds.length > 0) rounds[rounds.length - 1]!.note = note;
+      return finish(`${notes.join(' ')} ${note}`.trim());
+    }
+    // A stalemate leaves both in orbit: the check below finds the defenders
+    // still armed and no landing is attempted.
   } else if (defenceForce > 0 && defendWeight > 0) {
     const swing = (roll - 10.5) / 22;
     const attackPower = attackWeight * (1 + attackMod / 20) * (1 + swing);
@@ -14608,59 +15192,24 @@ function resolveBattle(
     }
 
     if (attackPower >= defendPower * breakAt && !defenderStands) {
-      let lost = 0;
-      for (const [id, present] of defenders) {
-        const escaped = bleed(present, 'defend');
-        lost += hullsIn(present) - hullsIn(escaped);
-        const theirFleets = standingShares(target, id);
-        setStackAt(target, id, {});
-        const refuge = fleetBases(state, id).find(
-          (x) => x.id !== target.id && x.controllerFactionId === id,
-        );
-        if (refuge && hullsIn(escaped) > 0) landAs(refuge, id, escaped, theirFleets);
-        // They leave with their own contingent. With nowhere to run they stay in
-        // orbit over a world they no longer holds, which is exactly what the
-        // ships that had no refuge do.
-        for (const entry of onField) {
-          if (entry.side === 'defend' && entry.officer.factionId === id) {
-            entry.lands = refuge?.id ?? target.id;
-            escapedWith.set(entry.officer.id, refuge !== undefined && hullsIn(escaped) > 0);
-          }
-        }
-      }
+      const lost = defendersFlee((_id, present) => bleed(present, 'defend'));
       beatenSide = 'defend';
       const broke =
         defenders.length > 1
           ? say`${defenders.map(([id]) => nameOf(id)).join(' and ')} break off over ${target.name}, losing ${lost} {unit_alt}${lost === 1 ? '' : 's'} between them.`
           : say`${nameOf(defenders[0]![0])} breaks off over ${target.name}, losing ${lost} {unit_alt}${lost === 1 ? '' : 's'}.`;
       notes.push(broke);
+      endState.contest = 'defender_withdrew';
       orbital('defender_broke_off', broke);
       defenceForce = 0;
     } else if (attackPower * 2 <= defendPower && !attackerStands) {
       // The coalition withdraws, each contingent back down its own path.
       beatenSide = 'attack';
-      let lost = 0;
-      for (const order of orders) {
-        if (!attackerIds.has(order.factionId)) continue;
-        const escaped = bleed(order.force, 'attack');
-        lost += hullsIn(order.force) - hullsIn(escaped);
-        const fallback = order.path[Math.max(0, order.path.length - 2)] ?? order.originId;
-        const refuge = state.systems.find((x) => x.id === fallback);
-        if (refuge && hullsIn(escaped) > 0) {
-          withFleet(order.factionId, order.fleet, () => addStackAt(refuge, order.factionId, escaped));
-        }
-        // An officer falls back down the path their own fleet took, not the
-        // coalition's — one shared refuge would land them all on one world.
-        for (const entry of onField) {
-          if (entry.side === 'attack' && order.officers.includes(entry.officer.id)) {
-            entry.lands = refuge?.id ?? order.originId;
-            escapedWith.set(entry.officer.id, refuge !== undefined && hullsIn(escaped) > 0);
-          }
-        }
-      }
+      const lost = attackersFallBack((order) => ({ from: order.force, escaped: bleed(order.force, 'attack') }));
       for (const [id] of attackShare) attackShare.set(id, {});
       const note = `${coalition}'s attack on ${target.name} is driven off by its defenders, losing ${ships(lost)}.`;
       logEvent(state, 'order', note, attackers[0]![0]);
+      endState.contest = 'attacker_withdrew';
       orbital('attacker_driven_off', note);
       return finish(note);
     } else {
@@ -14731,6 +15280,7 @@ function resolveBattle(
       notes.push(engaged);
       // Recorded after the redistribution, so the per-contingent numbers are
       // the ones that actually landed on the board.
+      endState.contest = 'defender_destroyed';
       orbital('exchange', engaged);
     }
   }
@@ -14741,6 +15291,7 @@ function resolveBattle(
     for (const [id, st] of attackShare) land(id, st);
     const note = say`${notes.join(' ')} The defenders still hold the orbitals of ${target.name}; no {disembarking} is attempted.`.trim();
     logEvent(state, 'order', note, attackers[0]![0]);
+    endState.contest = 'stalemate';
     if (rounds.length > 0) rounds[rounds.length - 1]!.outcome = 'no_landing';
     return finish(note);
   }
@@ -14748,6 +15299,7 @@ function resolveBattle(
   if (attackHulls() <= 0) {
     const note = `${notes.join(' ')} ${coalition}'s force is spent over ${target.name}.`.trim();
     logEvent(state, 'order', note, attackers[0]![0]);
+    endState.ground = 'force_spent';
     if (rounds.length > 0) rounds[rounds.length - 1]!.outcome = 'force_spent';
     return finish(note);
   }
@@ -14761,6 +15313,31 @@ function resolveBattle(
     logEvent(state, 'order', cleared, holder);
     if (rounds.length > 0) rounds[rounds.length - 1]!.outcome = 'orbit_cleared';
     return finish(cleared);
+  }
+
+  // The player's landing, where they command the attack: put the troops
+  // down, or hold the orbit as a fleet sent to stand guard does.
+  if (playerSide === 'attack') {
+    const lift = [...attackShare.entries()].reduce((n, [id, st]) => n + (holding.has(id) ? 0 : (st.lifter ?? 0)), 0);
+    if (lift > 0) {
+      const ground = decide<'take' | 'hold'>(
+        'attack',
+        chosen?.ground,
+        { what: 'ground', round: 0 },
+        () => 'take',
+        (need) =>
+          engagementView(need, {
+            attack: new Map(attackShare),
+            defend: new Map(defenders.map(([id]) => [id, stackAt(target, id)])),
+            approach: tactics?.approach,
+            answer: tactics?.answer,
+            fought: [...rounds],
+            troops: [...attackShare.entries()].reduce((n, [id, st]) => n + (holding.has(id) ? 0 : carryOf(st)), 0),
+          }),
+      );
+      if (ground === 'hold') for (const id of attackShare.keys()) holding.add(id);
+      if (tactics) tactics.ground = ground;
+    }
   }
 
   /* ---------- Phase 2: ground assault ---------- */
@@ -14825,6 +15402,7 @@ function resolveBattle(
     const held = [...attackShare.entries()].some(([id, st]) => holding.has(id) && (st.lifter ?? 0) > 0);
     const note = `${notes.join(' ')} ${coalition} ${verb('commands', 'command')} the orbitals of ${target.name} and ${held ? verb('lands nobody, as ordered', 'land nobody, as ordered') : verb('has no troops aboard to land', 'have no troops aboard to land')}.`.trim();
     logEvent(state, 'order', note, attackers[0]![0]);
+    endState.ground = held ? 'held' : 'no_lift';
     ground('no_lift', note);
     return finish(note);
   }
@@ -14912,6 +15490,7 @@ function resolveBattle(
     }
     const note = say`${notes.join(' ')} ${coalition} ${verb('storms', 'storm')} ${target.name}, breaking a garrison of ${garrison} for ${lifterLosses} {lift_unit}${lifterLosses === 1 ? '' : 's'}; ${nameOf(owner)} takes possession with ${target.garrison} troop${target.garrison === 1 ? '' : 's'} ashore.`.trim();
     logEvent(state, 'order', note, owner);
+    endState.ground = 'taken';
     ground('world_taken', note);
     return finish(note);
   }
@@ -14922,6 +15501,7 @@ function resolveBattle(
   for (const [id, st] of attackShare) land(id, st);
   const note = say`${notes.join(' ')} ${coalition}'s {disembarking} on ${target.name} is thrown back by its garrison; ${lifterLosses} {lift_unit}${lifterLosses === 1 ? '' : 's'} lost.`.trim();
   logEvent(state, 'order', note, attackers[0]![0]);
+  endState.ground = 'thrown_back';
   ground('landing_thrown_back', note);
   return finish(note);
 }

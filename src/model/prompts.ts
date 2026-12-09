@@ -26,6 +26,7 @@ export type PromptName =
   | 'advisor'
   | 'event-flavour'
   | 'reconcile'
+  | 'parley'
   | 'flavor';
 
 export function loadPrompt(name: PromptName): string {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ShipStackSchema } from './hulls.js';
+import { AnswerSchema, ApproachSchema, DeploymentSchema, ParleyOfferSchema, ParleyTermSchema, PositionSchema, RoundOrdersSchema } from './battle-rounds.js';
 
 /**
  * A battle, as a record rather than a sentence.
@@ -118,6 +119,51 @@ export const BattleOfficerSchema = z.object({
 });
 export type BattleOfficer = z.infer<typeof BattleOfficerSchema>;
 
+/**
+ * How a battle ended, in two parts: what became of the fight in orbit, and
+ * then of the ground. Every exit from `resolveBattle` sets them, so the battle
+ * screen and the feed can draw the ending without reading prose.
+ */
+export const CONTEST_ENDS = [
+  /** No fleet stood in the way: only a garrison, or nobody. */
+  'uncontested',
+  /** Settled at the parley, before first blood. */
+  'terms',
+  'defender_withdrew',
+  /** Nothing left on the defending side that can shoot. */
+  'defender_destroyed',
+  'attacker_withdrew',
+  'attacker_destroyed',
+  /** Both still in orbit when the fighting stopped: no landing. */
+  'stalemate',
+] as const;
+export const ContestEndSchema = z.enum(CONTEST_ENDS);
+
+export const GROUND_ENDS = [
+  /** The garrison broke and the world changed hands. */
+  'taken',
+  /** Given up at the parley: the world changed hands with its garrison. */
+  'surrendered',
+  /** The garrison held. */
+  'thrown_back',
+  /** The orbit was won and the attacker chose to hold over the world. */
+  'held',
+  /** The orbit was won with nobody aboard to land. */
+  'no_lift',
+  /** The orbit was won with nothing left of the attack. */
+  'force_spent',
+] as const;
+export const GroundEndSchema = z.enum(GROUND_ENDS);
+
+export const BattleEndSchema = z.object({
+  contest: ContestEndSchema,
+  /** Null where there was no ground to fight for: the attack ended in orbit, or a holder cleared its own. */
+  ground: GroundEndSchema.nullable(),
+  /** The term settled at the parley; null when they fought. */
+  terms: ParleyTermSchema.nullable(),
+});
+export type BattleEnd = z.infer<typeof BattleEndSchema>;
+
 export const BattleRoundSchema = z.object({
   /** Stamped per round so rounds can span turns without a schema change. */
   turn: z.number().int().min(0),
@@ -138,6 +184,10 @@ export const BattleRoundSchema = z.object({
   defenders: z.array(ContingentSchema).default([]),
   /** The prose this round produced, kept so the log and the panel agree. */
   note: z.string().default(''),
+  /** A battle fought in rounds: which round, its own roll, and each side's orders. */
+  round: z.number().int().min(1).optional(),
+  roll: z.number().int().optional(),
+  orders: z.object({ attack: RoundOrdersSchema, defend: RoundOrdersSchema }).optional(),
 });
 export type BattleRound = z.infer<typeof BattleRoundSchema>;
 
@@ -177,6 +227,17 @@ export const BattleReportSchema = z.object({
    * present. Absent from reports written before fleets had commanders.
    */
   leaders: z.object({ attack: z.string().nullable(), defend: z.string().nullable() }).optional(),
+  /** How a battle fought in rounds was opened, and which side the player commanded. */
+  tactics: z
+    .object({
+      approach: ApproachSchema,
+      answer: AnswerSchema,
+      commanded: z.enum(['attack', 'defend']).nullable(),
+      deployment: z.object({ attack: DeploymentSchema, defend: DeploymentSchema }),
+      /** After the orbit is won: take the world, or hold over it. */
+      ground: z.enum(['take', 'hold']).optional(),
+    })
+    .optional(),
   /** Every officer on the field, by side, and whether they came through. */
   officers: z.array(BattleOfficerSchema).default([]),
   holderBefore: z.string().nullable(),
@@ -184,12 +245,17 @@ export const BattleReportSchema = z.object({
   garrisonBefore: z.number().int().min(0),
   garrisonAfter: z.number().int().min(0),
   rounds: z.array(BattleRoundSchema).default([]),
+  /** How it ended. Absent from reports written before the battle screen. */
+  end: BattleEndSchema.optional(),
+  /** The side the player gave its orders, in a battle fought in rounds. */
+  commanded: z.enum(['attack', 'defend']).optional(),
   /** `'ongoing'` is unreachable today and is the multi-turn hook. */
   status: z.enum(['resolved', 'ongoing']).default('resolved'),
   /** The whole engagement in one line, as the event log records it. */
   note: z.string().default(''),
 });
 export type BattleReport = z.infer<typeof BattleReportSchema>;
+export type BattleTactics = NonNullable<BattleReport['tactics']>;
 
 /** Did this battle change who holds the world? */
 export function changedHands(report: BattleReport): boolean {
@@ -205,4 +271,78 @@ export function totalLosses(report: BattleReport): { attackers: number; defender
     for (const c of round.defenders) defenders += Math.max(0, c.before - c.after);
   }
   return { attackers, defenders };
+}
+
+/**
+ * A battle the player commands, stopped at a choice
+ * (`docs/design-2026-12-07-combat.md` §5). What the battle screen draws and
+ * what the next choice answers. Built where the tick stopped, from the world
+ * as it stood there, and thrown away once the choice is made.
+ */
+export const EngagementContingentSchema = z.object({
+  factionId: z.string(),
+  factionName: z.string(),
+  stack: ShipStackSchema,
+  /** By position, once the fight has begun; absent before it is drawn up. */
+  positions: z.record(PositionSchema, ShipStackSchema).optional(),
+});
+export type EngagementContingent = z.infer<typeof EngagementContingentSchema>;
+
+export const EngagementViewSchema = z.object({
+  battleId: z.string(),
+  /** Where the battle is: a world's id and name. */
+  siteId: z.string(),
+  siteName: z.string(),
+  turn: z.number().int(),
+  /** The side the player commands. */
+  side: z.enum(['attack', 'defend']),
+  need: z.object({ what: z.enum(['parley', 'opening', 'round', 'ground']), round: z.number().int().min(0) }),
+  /** The terms on the table at the parley, and which the other side will take. */
+  terms: z.array(ParleyOfferSchema).default([]),
+  /** Who speaks for the other side: an officer, or the power's leader. */
+  speaker: z.string().nullable().default(null),
+  /** The power they speak for. */
+  speakerFactionId: z.string().nullable().default(null),
+  /** What they said. Written by the session, never by the tick; null until then. */
+  speech: z.string().nullable().default(null),
+  holder: z.string().nullable(),
+  garrison: z.number().int().min(0),
+  garrisonMax: z.number().int().min(0),
+  attackers: z.array(EngagementContingentSchema),
+  defenders: z.array(EngagementContingentSchema),
+  attackMod: z.number().int(),
+  defendMod: z.number().int(),
+  /** Both openings, once they are chosen: they are revealed together. */
+  approach: ApproachSchema.nullable(),
+  answer: AnswerSchema.nullable(),
+  /** Whether each side's reserve is in the fight yet. */
+  committed: z.object({ attack: z.boolean(), defend: z.boolean() }),
+  /** The rounds fought so far, as the report will carry them. */
+  rounds: z.array(BattleRoundSchema),
+  maxRounds: z.number().int(),
+  /** False for a side that will not break off: crusading, or a holder on `hold`. */
+  mayWithdraw: z.boolean(),
+  /** Troops the attack would put down, for the ground choice. */
+  troops: z.number().int().min(0).default(0),
+  /** The player's battles already settled this turn: the screen shows how each ended first. */
+  settled: z.array(BattleReportSchema).default([]),
+});
+export type EngagementView = z.infer<typeof EngagementViewSchema>;
+
+/**
+ * What the other side says at the parley, in plain words, built from the
+ * terms it would take. The line the model's speech is held to, and the one
+ * shown when there is no model to write it.
+ */
+export function plainParley(view: Pick<EngagementView, 'terms'>): string {
+  const open = new Set(view.terms.filter((t) => t.open).map((t) => t.term));
+  const price = view.terms.find((t) => t.term === 'pay')?.price;
+  const lines: string[] = [];
+  if (open.has('surrender')) lines.push('Let the garrison go and the place is yours.');
+  if (open.has('they_withdraw')) lines.push('Give us the word and we leave the field.');
+  else if (open.has('pay') && price !== undefined) lines.push(`Pay ${price} and we leave without a shot.`);
+  else lines.push('We will not leave.');
+  if (open.has('we_withdraw')) lines.push('Turn back now and nobody need die.');
+  else lines.push('Fight, then.');
+  return lines.join(' ');
 }

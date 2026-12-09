@@ -70,6 +70,8 @@ export interface TrialOutcome {
    * hulls absorb it. If a screen pays a defender anywhere, it is here.
    */
   defenderWeightLeft: number;
+  /** Attacker tonnage still afloat anywhere, transports landed as garrison excepted. */
+  attackerTonsLeft: number;
 }
 
 /**
@@ -119,6 +121,12 @@ export function trial(
   holderEthic: WarEthic,
   /** The holder's standing order on breaking off. Defaults to how it has always played. */
   holderStance: 'hold' | 'stand' | 'withdraw' = 'stand',
+  /**
+   * Fight it in rounds, as the attacker's player would with no choices made
+   * (`battle-rounds.ts`). Off by default: the sweep asks which fleet wins the
+   * battles the bots fight, which are single exchanges.
+   */
+  rounded = false,
 ): TrialOutcome {
   const state = JSON.parse(JSON.stringify(ARENA)) as WorldState;
   // The turn is what varies the seeded roll, and it costs nothing to change —
@@ -144,12 +152,12 @@ export function trial(
       originId: ORIGIN, targetId: TARGET, force: attacker,
     },
   ]);
-  if (issued.rejections.length > 0) return { took: false, why: 'other', defenderTonsLeft: 0, defenderWeightLeft: 0 };
+  if (issued.rejections.length > 0) return { took: false, why: 'other', defenderTonsLeft: 0, defenderWeightLeft: 0, attackerTonsLeft: 0 };
 
   // The Rim held still: a random event (item 124) is part of the galaxy this
   // arena strips out, and volunteers or a mutiny landing mid-trial would be
   // noise in a question about which fleet wins.
-  const calm = { randomEvents: false };
+  const calm = { randomEvents: false, battleRules: { roundedBattles: rounded } };
   let r = tickTurn(issued.state, calm);
   for (let guard = 0; guard < 6 && r.state.pendingOrders.length > 0; guard++) r = tickTurn(r.state, calm);
 
@@ -168,7 +176,8 @@ export function trial(
     (n, sys) => n + orbitalWeightAt(sys, 'ojjul'),
     0,
   );
-  return { took, why, defenderTonsLeft, defenderWeightLeft };
+  const attackerTonsLeft = fleetTonsOf(r.state, 'freeworlds');
+  return { took, why, defenderTonsLeft, defenderWeightLeft, attackerTonsLeft };
 }
 
 /**
