@@ -43,7 +43,7 @@ import {
   hullsAt,
 } from '../domain/state.js';
 import { classifyPrinciple, classifyPrinciples, enforcedByDrift } from '../domain/compulsions.js';
-import { checkGround, foundingRefusal, foundsInWords, ruledFixture, holdToRuling, INVENTED_REFUSAL_NOTE, inventedRefusal, ownOperativeNamed, type RulingBounds } from '../domain/refusals.js';
+import { checkGround, fixturesOnly, shipsFiledAsFixtures, foundingRefusal, foundsInWords, ruledFixture, holdToRuling, INVENTED_REFUSAL_NOTE, inventedRefusal, ownOperativeNamed, type RulingBounds } from '../domain/refusals.js';
 import { concessionBudget, withinBudget } from '../domain/leverage.js';
 import { callStructured } from './client.js';
 import { ASSET_ARCHETYPES, serializeArchetypes } from '../domain/assets.js';
@@ -799,6 +799,11 @@ export async function resolveAction(
   if (/\bbount(?:y|ies)\b/i.test(action) && priced.appraisal.admissible && !priced.appraisal.negotiation && (priced.appraisal.difficulty ?? 0) > TRIVIAL_DC) {
     priced = { ...priced, appraisal: { ...priced.appraisal, difficulty: TRIVIAL_DC } };
   }
+  // Laying down the power's own hulls is `trivial`. A build the arbiter filed
+  // as a fixture was priced as one, DC 11, and failed (bughunt 2026-12-08).
+  if (shipsFiledAsFixtures(priced.appraisal.founds ?? []) && priced.appraisal.admissible && (priced.appraisal.difficulty ?? 0) > TRIVIAL_DC) {
+    priced = { ...priced, appraisal: { ...priced.appraisal, difficulty: TRIVIAL_DC } };
+  }
   // A levy on barracks already full raises nothing, and that is on the board
   // before the roll: one was rolled and spent the action (bughunt 2026-10-29).
   // Turned away as already so, which costs nothing.
@@ -1000,7 +1005,7 @@ export async function resolveAction(
   // attribute; written by the engine after the roll (`foundsAsRuled`).
   const founds =
     priced.appraisal.admissible && !priced.appraisal.negotiation && priced.appraisal.overt !== false
-      ? (priced.appraisal.founds?.length ? priced.appraisal.founds : foundsInWords(state, action))
+      ? (fixturesOnly(priced.appraisal.founds ?? []).length ? fixturesOnly(priced.appraisal.founds ?? []) : foundsInWords(state, action))
       : [];
   const cannotFound = founds.map((f) => foundingRefusal(state, state.playerFactionId, f)).find((r) => r !== null);
   if (cannotFound) {

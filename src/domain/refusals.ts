@@ -3,7 +3,7 @@ import { SWAY_BY_BAND } from './acts.js';
 import type { Founds, Reach, RefusalGround } from './ops.js';
 import { fixtureSlotRefusal, hullsAt, isMovementType, WORLD_TYPE_STAT, type WorldState } from './state.js';
 import { fleetName, resolveFleet } from './fleets.js';
-import { hullsIn } from './hulls.js';
+import { HULL_CLASSES, hullsIn } from './hulls.js';
 import { ASSET_ARCHETYPES } from './assets.js';
 import { FIXTURE_COST } from './diplomacy.js';
 import { assetKindWord, say, slugWords, unitWord } from '../skin/lexicon.js';
@@ -316,6 +316,21 @@ export function foundsInWords(state: WorldState, action: string): Founds[] {
  * board's answer, read before the roll so an act that cannot land is turned
  * away free rather than rolled and spent.
  */
+/**
+ * The fixtures among what the arbiter ruled an act founds. A kind that is no
+ * fixture was never a founding: "lay down three lifters" came back with a
+ * lifter in `founds` and was refused as "no fixture called a lifter"
+ * (bughunt 2026-12-08). It is left out, and the act is what its words say.
+ */
+/** A ruling that filed hulls as fixtures: the act is a ship build, and `trivial`. */
+export function shipsFiledAsFixtures(founds: readonly Founds[]): boolean {
+  return founds.length > 0 && founds.every((f) => (HULL_CLASSES as readonly string[]).includes(f.kind));
+}
+
+export function fixturesOnly(founds: readonly Founds[]): Founds[] {
+  return founds.filter((f) => ASSET_ARCHETYPES.find((a) => a.kind === f.kind)?.fixture === true);
+}
+
 export function foundingRefusal(state: WorldState, actor: string, found: Founds): string | null {
   const shape = ASSET_ARCHETYPES.find((a) => a.kind === found.kind);
   const name = assetKindWord(found.kind);

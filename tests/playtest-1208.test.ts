@@ -31,3 +31,20 @@ describe('a ruled voyage goes out whatever the roll', () => {
     expect(holdToRuling([raid], bounds([home])).ops.filter((o) => (o as { op: string }).op === 'move')).toEqual([]);
   });
 });
+
+/** Bug hunt 2026-12-08 (Arkane): three lifters refused as "no fixture called a lifter". */
+describe('a ship build the arbiter filed as a fixture', () => {
+  it('is not a fixture at all, and is not refused as one', async () => {
+    const { fixturesOnly } = await import('../src/domain/refusals.js');
+    expect(fixturesOnly([{ kind: 'lifter', systemId: 'ark-3' }])).toEqual([]);
+    expect(fixturesOnly([{ kind: 'factory', systemId: 'tor-1' }, { kind: 'battleship', systemId: 'tor-1' }])).toEqual([{ kind: 'factory', systemId: 'tor-1' }]);
+  });
+
+  it('is a ship build, which is trivial', async () => {
+    const { shipsFiledAsFixtures } = await import('../src/domain/refusals.js');
+    expect(shipsFiledAsFixtures([{ kind: 'lifter', systemId: 'ark-3' }])).toBe(true);
+    expect(shipsFiledAsFixtures([{ kind: 'torpedo_boat', systemId: 'ark-3' }])).toBe(true);
+    expect(shipsFiledAsFixtures([{ kind: 'factory', systemId: 'ark-3' }])).toBe(false);
+    expect(shipsFiledAsFixtures([])).toBe(false);
+  });
+});

@@ -134,7 +134,8 @@ is free and the treasury can pay, rolls it on the kind's own attribute, and
 writes the work itself. Never refuse a build because of other work under way:
 a world holds two fixtures of different kinds, and the engine says so if it
 is full. `founds` is empty for anything that does not raise a fixture —
-repairing one, sabotaging one, or talking about one.
+repairing one, sabotaging one, or talking about one — and for laying down
+hulls of any class, which is never a fixture and is `trivial`.
 
 A **move** — the power's own forces sent from one place to another: an
 attack, a return home, driving a rival off its own ground — is named in the
