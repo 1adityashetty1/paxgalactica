@@ -368,6 +368,34 @@ describe('the parley', () => {
     expect(credits(paid.state, 'freeworlds') - credits(leave, 'freeworlds')).toBe(price);
   });
 
+  it('charges the Free Worlds for buying off an attacker, never for paying a defender to leave', () => {
+    const dissent = (s: WorldState) => s.factions.find((f) => f.id === 'freeworlds')!.dissent;
+    // Defending: "the Drift does not pay to be left alone".
+    const defending = parleyBoard({ battleship: 30 });
+    defending.playerFactionId = 'freeworlds';
+    const d = atParley(defending);
+    const dPrice = d.terms.get('pay')!.price!;
+    expect(d.terms.get('pay')!.open).toBe(true);
+    const bought = tickTurn(d.before, {}, { choices: { [d.id]: { parley: { term: 'pay', pay: dPrice } } } }).state;
+    expect(dissent(bought)).toBeGreaterThan(dissent(d.before));
+    expect(bought.eventLog.some((e) => e.text.includes('tribute is refused'))).toBe(true);
+    // Attacking: paying the holder to leave its own orbit is no tribute.
+    const s = createSeedState('freeworlds');
+    setStackAt(sys(s, 'ark-6'), 'freeworlds', { battleship: 14, escort: 6, lifter: 4 });
+    setStackAt(sys(s, 'ark-5'), 'drajk', { battleship: 3 });
+    const issued = applyOps(
+      s,
+      [{ op: 'issue_order', factionId: 'freeworlds', type: 'fleet_movement', originId: 'ark-6', targetId: 'ark-5', force: { battleship: 14, escort: 6, lifter: 4 } }],
+      'model',
+      'freeworlds',
+    );
+    expect(issued.rejections).toEqual([]);
+    const a = atParley(issued.state);
+    const aPrice = a.terms.get('pay')!.price!;
+    const paid = tickTurn(a.before, {}, { choices: { [a.id]: { parley: { term: 'pay', pay: aPrice } } } }).state;
+    expect(paid.eventLog.some((e) => e.text.includes('tribute is refused'))).toBe(false);
+  });
+
   it('takes a world given up, its garrison standing', () => {
     const { before, id } = atParley(parleyBoard({ battleship: 3 }, 12));
     const garrison = sys(before, 'ark-6').garrison;

@@ -14661,8 +14661,17 @@ function resolveBattle(
     const enemyOfficer = enemySide === 'attack' ? attackOfficer : defendOfficer;
     const enemyFaction = state.factions.find((f) => f.id === enemyLeader);
     const speaker = enemyOfficer?.name ?? (enemyFaction ? `${enemyFaction.title} of ${enemyFaction.name}` : null);
+    // Paying an attacker to leave is buying peace, and tribute too: a defender
+    // pays to be left alone. Paying a defender out of its own orbit is neither.
     const payLine = enemyLeader
-      ? linesCrossed(state.factions, [{ kind: 'paid_for_peace', actor: player, with: [enemyLeader], opIndex: -1 }], [player])[0]
+      ? linesCrossed(
+          state.factions,
+          [
+            { kind: 'paid_for_peace', actor: player, with: [enemyLeader], opIndex: -1 },
+            ...(playerSide === 'defend' ? [{ kind: 'tribute_paid' as const, actor: player, with: [enemyLeader], opIndex: -1 }] : []),
+          ],
+          [player],
+        )[0]
       : undefined;
     const defenderStandsFast = holderEthic === 'crusading' || (holder !== null && refusesToBreakOff(state, holder));
     const surrenderTroops = [...attackShare.entries()].reduce((n, [id, st]) => n + (holding.has(id) ? 0 : carryOf(st)), 0);

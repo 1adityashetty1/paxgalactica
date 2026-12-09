@@ -7463,7 +7463,9 @@ the player commands, the tick stops at a **parley** (`BattleNeed` `parley`).
 `parleyOffers` decides which of five terms the other side would take — fight;
 they withdraw (if outmatched past their break-off ratio); you withdraw; pay
 them to leave (a price off their tonnage and share of the power, closed by a
-red line against `paid_for_peace`, charged as a compulsion); surrender the
+red line against `paid_for_peace` — or, for a defender, `tribute_paid`, since
+buying off an attacker is paying to be left alone and paying a defender out
+of its own orbit is not — charged as a compulsion); surrender the
 world (an outmatched holder of low resolve facing troops half again its
 dug-in garrison). Each closed term carries its reason. The session writes the
 speech (`parley` call kind, flavour tier, told in the third person who
