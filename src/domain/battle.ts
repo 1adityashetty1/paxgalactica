@@ -299,6 +299,8 @@ export const EngagementViewSchema = z.object({
   need: z.object({ what: z.enum(['approach', 'parley', 'opening', 'round', 'ground']), round: z.number().int().min(0) }),
   /** At the approach: the peace an attack would break, said; null when none. */
   breaks: z.string().nullable().default(null),
+  /** At the ground: why the world, taken, would rise; null when it would be held. */
+  holdWarning: z.string().nullable().default(null),
   /** The terms on the table at the parley, and which the other side will take. */
   terms: z.array(ParleyOfferSchema).default([]),
   /** Who speaks for the other side: an officer, or the power's leader. */

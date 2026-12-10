@@ -112,3 +112,36 @@ describe('laying down hulls is trivial', async () => {
     expect(onlyLaysDownHulls('Send the battleships at Vantic to Threx', {})).toBe(false);
   });
 });
+
+/** Bug hunt 2026-12-09 (the Vigil): Threx, stormed with one troop ashore, rose the same tick unwarned. */
+describe('the ground stop says when a world taken would rise', () => {
+  const groundStop = (over: Parameters<typeof setStackAt>[2]) => {
+    const s = createSeedState('vigil');
+    setStackAt(sys(s, 'tor-6'), 'drajk', {});
+    setStackAt(sys(s, 'tor-5'), 'vigil', over);
+    const out = applyOps(s, [{ op: 'move', factionId: 'vigil', originId: 'tor-5', targetId: 'tor-6', force: over }], 'model', 'vigil', true, {}, 'declared');
+    expect(out.rejections).toEqual([]);
+    const { e } = stop(out.state);
+    expect(e.need.what).toBe('ground');
+    return e.view.holdWarning;
+  };
+  it('warns with too few hulls to hold it down', () => {
+    expect(groundStop({ battleship: 1, lifter: 2 })).toMatch(/rises/);
+  });
+  it('says nothing when the fleet could hold it', () => {
+    expect(groundStop({ battleship: 30, lifter: 2 })).toBeNull();
+  });
+});
+
+describe('a salvo needs something to hit', () => {
+  it('reports no strike over an empty orbit', () => {
+    const s = createSeedState('vigil');
+    setStackAt(sys(s, 'tor-2'), 'vigil', {});
+    setStackAt(sys(s, 'tor-1'), 'drajk', { torpedo_boat: 4, battleship: 1 });
+    const out = applyOps(s, [{ op: 'move', factionId: 'drajk', originId: 'tor-1', targetId: 'tor-2', force: { torpedo_boat: 4, battleship: 1 } }], 'model', 'drajk', true, {}, 'reaction');
+    expect(out.rejections).toEqual([]);
+    let w = out.state;
+    for (let i = 0; i < 3; i++) w = tickTurn(w, { randomEvents: false } as never).state;
+    expect(w.eventLog.some((x) => /run in ahead of the .* over Kalzir/.test(x.text))).toBe(false);
+  });
+});

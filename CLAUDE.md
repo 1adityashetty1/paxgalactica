@@ -7514,6 +7514,17 @@ Per contingent, not per side: an ally leading the attack does not decide
 whether the player's own fleet joins it. Bots and reactions keep the rules
 they had.
 
+**The ground stop says when a world taken would rise** (`holdWarning`,
+`holdAfterTaking` in `regard.ts`): what holding it down would need once a
+conquest has set its regard to `CONQUEST_REGARD`, against the fleet over it.
+Threx was stormed with one troop ashore and rose the same tick, unwarned
+(bughunt 2026-12-09). Read-only, so nothing replays differently.
+
+**A salvo needs something to hit** (journal version 42,
+`BattleRules.strikeNeedsTarget`): a side with no hulls in the orbit is not
+fired on, where an empty orbit was reported as a strike with "the defenders
+lose 0".
+
 ### The battle screen
 
 Phase 4 of `docs/design-2026-12-07-combat.md`. End Turn asks to fight, and

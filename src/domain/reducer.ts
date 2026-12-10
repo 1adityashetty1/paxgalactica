@@ -285,6 +285,7 @@ import {
   envoyRegard,
   holdAt,
   holdingFactor,
+  holdAfterTaking,
   joinsWhom,
   regardFor,
   regardRecorded,
@@ -823,6 +824,19 @@ export function lastLogWord(state: WorldState): string {
 /** An operative's d20: its id, and from journal version 37 the last word in the log. */
 function operativeRoll(state: WorldState, kind: string, agentId: string): number {
   return rollD20(state.turn, saltWithLog ? `${kind}:${agentId}:${lastLogWord(state)}` : `${kind}:${agentId}`);
+}
+
+/**
+ * What the ground stop says when the world, once taken, would not be held
+ * down: its garrison deserts by the shortfall each turn, and with none left it
+ * rises. Threx was stormed with one troop ashore and rose the same tick, with
+ * nothing on the screen to say it would (bughunt 2026-12-09).
+ */
+function holdWarningFor(state: WorldState, me: string, target: StarSystem, over: ShipStack): string | null {
+  const hold = holdAfterTaking(state, me, target, over);
+  if (!hold || hold.have >= hold.need) return null;
+  const n = (x: number) => (Math.round(x * 10) / 10).toString();
+  return say`Taken, ${target.name} would hate you past what this {group} can hold down: it needs ${n(hold.need)} {line_units} over it, and you would have ${n(hold.have)}. Short of that its {defence} deserts each turn, and with none left it rises.`;
 }
 
 /** A compulsion defied in battle, charged and told to the power alone. */
@@ -3721,6 +3735,12 @@ export interface BattleRules {
    * stop rather than the order at its declaration. Journal version 41.
    */
   approachStop?: boolean;
+  /**
+   * A salvo is fired only at a side with something in the orbit to hit. One
+   * fired at an empty orbit was reported, "the defenders lose 0" (journal
+   * version 42).
+   */
+  strikeNeedsTarget?: boolean;
 }
 
 /**
@@ -13745,6 +13765,7 @@ function resolveBattle(
     stationAlone = true,
     roundedBattles = true,
     approachStop = true,
+    strikeNeedsTarget = true,
   } = rules;
   const target = state.systems.find((s) => s.id === systemId);
   if (!target) {
@@ -14034,6 +14055,7 @@ function resolveBattle(
         speakerFactionId: null,
         speech: null,
         breaks,
+        holdWarning: null,
         holder,
         garrison: target.garrison,
         garrisonMax: target.garrisonMax,
@@ -14723,6 +14745,7 @@ function resolveBattle(
       terms?: ParleyOffer[];
       speaker?: string | null;
       speakerFactionId?: string | null;
+      holdWarning?: string | null;
     },
   ): EngagementView => {
     const contingents = (m: Map<string, ShipStack | Positions>): EngagementContingent[] =>
@@ -14749,6 +14772,7 @@ function resolveBattle(
       speakerFactionId: at.speakerFactionId ?? null,
       speech: null,
       breaks: null,
+      holdWarning: at.holdWarning ?? null,
       holder,
       garrison: target.garrison,
       garrisonMax: target.garrisonMax,
@@ -14931,8 +14955,10 @@ function resolveBattle(
   if (!parleySettled) {
     const attackerStacks = [...attackShare.values()];
     const defenderStacks = defenders.map(([, st]) => st);
-    const onDefenders = strikeOn(attackerStacks, defenderStacks, 'attack');
-    const onAttackers = strikeOn(defenderStacks, attackerStacks, 'defend');
+    // Nothing fires at a side with nothing in the orbit (journal version 42).
+    const present = (side: ShipStack[]) => !strikeNeedsTarget || side.some((st) => tonsIn(st) > 0);
+    const onDefenders = strikeOn(present(defenderStacks) ? attackerStacks : [], defenderStacks, 'attack');
+    const onAttackers = strikeOn(present(attackerStacks) ? defenderStacks : [], attackerStacks, 'defend');
 
     if (onDefenders.tons > 0 || onAttackers.tons > 0) {
       const beforeAtk = attackHulls();
@@ -15464,6 +15490,7 @@ function resolveBattle(
             answer: tactics?.answer,
             fought: [...rounds],
             troops: [...attackShare.entries()].reduce((n, [id, st]) => n + (holding.has(id) ? 0 : carryOf(st)), 0),
+            holdWarning: holdWarningFor(state, player, target, attackShare.get(player) ?? {}),
           }),
       );
       if (ground === 'hold') for (const id of attackShare.keys()) holding.add(id);

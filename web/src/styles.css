@@ -954,6 +954,7 @@ svg.outcome-art {
 .bp-fight { border-color: #7f1d1d; background: #2a1616; color: #fecaca; }
 .bp-choice span, .bp-why { font-size: 11px; color: var(--dim); }
 .bp-note { margin: 0; font-size: 11px; line-height: 1.45; }
+.bp-warning { color: var(--warn); }
 .bp-pick { display: flex; flex-direction: column; gap: 3px; }
 .bp-pick-label { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; }
 .bp-pick-row { display: flex; gap: 4px; flex-wrap: wrap; }

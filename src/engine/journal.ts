@@ -18,7 +18,7 @@ import { SideChoicesSchema } from '../domain/battle-rounds.js';
  */
 
 /** Bumped when a change would otherwise make an older journal replay differently. */
-export const JOURNAL_VERSION = 41;
+export const JOURNAL_VERSION = 42;
 
 export const JournalEntrySchema = z.discriminatedUnion('kind', [
   z.object({
@@ -137,6 +137,7 @@ export const JournalVersionSchema = z.union([
   z.literal(39),
   z.literal(40),
   z.literal(41),
+  z.literal(42),
 ]);
 
 export const JournalSchema = z.object({
@@ -503,6 +504,8 @@ export function replay(
       // The player's fleet over a peaceful power's world attacked or not as
       // the order read; and a line against conquest was read at declaration.
       approachStop: parsed.version >= 41,
+      // A salvo fired at an empty orbit was reported as a strike.
+      strikeNeedsTarget: parsed.version >= 42,
     },
   };
 

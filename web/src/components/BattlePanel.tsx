@@ -196,6 +196,7 @@ function Orders({
           <p className="bp-note">
             {say`${view.troops} troops aboard against a {defence} of ${view.garrison}.`}
           </p>
+          {view.holdWarning && <p className="bp-note bp-warning">{view.holdWarning}</p>}
           <button type="button" className="bp-choice" disabled={waiting} onClick={() => onOrder({ battleId: id, ground: 'take' })}>
             <strong>{say`Take the {node}`}</strong>
             <span>Put every troop down. The ground is fought on its own roll.</span>

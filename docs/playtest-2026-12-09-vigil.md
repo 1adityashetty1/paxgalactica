@@ -17,17 +17,14 @@ with six troops ashore.
 | 2 | **Minor.** *"Lay down six battleships at Vantic"* was priced industry DC 10 and failed, where laying down a power's own hulls is `trivial`. | A declaration that only builds hulls (a build verb, a hull class named, and nothing ruled to sail, raise or send) is priced trivial in code (`onlyLaysDownHulls`), as a bounty is. |
 | 3 | **Cosmetic.** *"the last 1 ship with nothing left to fight are lost"*. | *"its last ship, with nothing left to fight, is lost"*. |
 
-## Noted, not fixed
+## Fixed after the round
 
-- **A world taken with one troop ashore rose the same tick.** Threx, a Drajk
-  home world, was stormed with one troop left; two battleships over it held
-  it down short of what its standing needed, so the garrison deserted and the
-  world went to nobody. The mechanics are as designed, but the ground choice
-  does not warn that the world would rise at once.
-- **A torpedo salvo was reported against an empty orbit**: *"Torpedoes run in
-  ahead of the fleets over Kalzir: Drajk Confederacy loses 0 ships, the
-  defenders lose 0."* Removing the line changes the event log, which salts
-  operative rolls, so it needs its own journal version.
+| | found | fix |
+|---|---|---|
+| 4 | **Minor.** Threx, a Drajk home world, was stormed with one troop left, and two battleships over it held it down short of what its standing needed: the garrison deserted and the world rose the same tick. The ground choice gave no warning. | The ground stop says when the world, taken, would not be held down, with what it needs over it and what the fleet has (`holdWarning`). |
+| 5 | **Cosmetic.** *"Torpedoes run in ahead of the fleets over Kalzir: Drajk Confederacy loses 0 ships, the defenders lose 0"*, over an empty orbit. | A salvo is fired only at a side with hulls in the orbit (journal version 42). |
+
+## Noted, not fixed
 - **The extraction narrative said Meridian bid for Longburn**, a Drajk notable
   the Vigil held; Meridian had said Longburn could stay where they were.
 
