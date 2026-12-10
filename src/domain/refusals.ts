@@ -327,6 +327,19 @@ export function shipsFiledAsFixtures(founds: readonly Founds[]): boolean {
   return founds.length > 0 && founds.every((f) => (HULL_CLASSES as readonly string[]).includes(f.kind));
 }
 
+/**
+ * A declaration that only lays down the power's own hulls: a build verb and a
+ * hull class named, and nothing ruled to sail, raise or send. `trivial`, as the
+ * design has it; "lay down six battleships at Vantic" was priced industry DC
+ * 10 and failed (bughunt 2026-12-09).
+ */
+export function onlyLaysDownHulls(action: string, ruled: { moves?: readonly unknown[]; founds?: readonly unknown[]; covert?: readonly unknown[] }): boolean {
+  if ((ruled.moves ?? []).length > 0 || (ruled.founds ?? []).length > 0 || (ruled.covert ?? []).length > 0) return false;
+  if (!/\b(?:lay(?:s|ing)? down|build(?:s|ing)?|commission(?:s|ing)?|laid down)\b/i.test(action)) return false;
+  const words = HULL_CLASSES.flatMap((h) => [unitWord(h, 1), unitWord(h, 2)]).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`\\b(?:${words.join('|')})\\b`, 'i').test(action);
+}
+
 export function fixturesOnly(founds: readonly Founds[]): Founds[] {
   return founds.filter((f) => ASSET_ARCHETYPES.find((a) => a.kind === f.kind)?.fixture === true);
 }

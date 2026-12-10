@@ -14790,18 +14790,15 @@ function resolveBattle(
     const enemyOfficer = enemySide === 'attack' ? attackOfficer : defendOfficer;
     const enemyFaction = state.factions.find((f) => f.id === enemyLeader);
     const speaker = enemyOfficer?.name ?? (enemyFaction ? `${enemyFaction.title} of ${enemyFaction.name}` : null);
-    // Paying an attacker to leave is buying peace, and tribute too: a defender
-    // pays to be left alone. Paying a defender out of its own orbit is neither.
-    const payLine = enemyLeader
-      ? linesCrossed(
-          state.factions,
-          [
-            { kind: 'paid_for_peace', actor: player, with: [enemyLeader], opIndex: -1 },
-            ...(playerSide === 'defend' ? [{ kind: 'tribute_paid' as const, actor: player, with: [enemyLeader], opIndex: -1 }] : []),
-          ],
-          [player],
-        )[0]
-      : undefined;
+    // Paying an attacker to leave is tribute: a defender pays to be left
+    // alone. Paying a defender out of its own orbit is not. (`paid_for_peace`
+    // names the power that takes the money, so it is never the payer's line:
+    // the Vigil's "will not accept payment to stand down" closed its own offer
+    // to pay Meridian out of Torrek Anchorage, bughunt 2026-12-09.)
+    const payLine =
+      enemyLeader && playerSide === 'defend'
+        ? linesCrossed(state.factions, [{ kind: 'tribute_paid', actor: player, with: [enemyLeader], opIndex: -1 }], [player])[0]
+        : undefined;
     const defenderStandsFast = holderEthic === 'crusading' || (holder !== null && refusesToBreakOff(state, holder));
     const surrenderTroops = [...attackShare.entries()].reduce((n, [id, st]) => n + (holding.has(id) ? 0 : carryOf(st)), 0);
     const offers = parleyOffers({
@@ -15273,7 +15270,7 @@ function resolveBattle(
       for (const [id] of attackShare) attackShare.set(id, {});
       const note =
         fought.end === 'attacker_destroyed'
-          ? say`${coalition}'s attack on ${target.name} is destroyed in {presence}${lost > 0 ? `; the last ${ships(lost)} with nothing left to fight are lost` : ''}.`
+          ? say`${coalition}'s attack on ${target.name} is destroyed in {presence}${lost === 1 ? `; its last ${ships(1).replace(/^1 /, '')}, with nothing left to fight, is lost` : lost > 1 ? `; the last ${ships(lost)}, with nothing left to fight, are lost` : ''}.`
           : `${coalition}'s attack on ${target.name} breaks off, losing ${ships(lost)}.`;
       logEvent(state, 'order', `${notes.join(' ')} ${note}`.trim(), attackers[0]![0]);
       if (rounds.length > 0) rounds[rounds.length - 1]!.note = note;

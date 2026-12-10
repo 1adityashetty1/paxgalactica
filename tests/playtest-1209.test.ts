@@ -74,3 +74,41 @@ describe('a fleet over a peaceful power’s world is asked whether it attacks', 
     expect(hullsIn(sys(after, 'tor-3').ships.vigil)).toBeLessThan(3);
   });
 });
+
+/**
+ * Bug hunt 2026-12-09 (the Vigil): "will not accept payment to stand down"
+ * closed the Vigil's own offer to PAY Meridian out of Torrek Anchorage.
+ * `paid_for_peace` names the power that takes the money.
+ */
+describe('a line against taking payment does not close paying', () => {
+  it('leaves the Vigil free to pay a defender to leave', () => {
+    const s = createSeedState('vigil');
+    s.factions.find((f) => f.id === 'vigil')!.disposition.meridian = -80;
+    s.factions.find((f) => f.id === 'meridian')!.disposition.vigil = -80;
+    setStackAt(sys(s, 'tor-2'), 'vigil', { battleship: 5, escort: 4, lifter: 1 });
+    setStackAt(sys(s, 'tor-1'), 'meridian', { battleship: 5, escort: 4 });
+    const out = applyOps(
+      s,
+      [{ op: 'move', factionId: 'vigil', originId: 'tor-2', targetId: 'tor-1', force: { battleship: 5, escort: 4, lifter: 1 } }],
+      'model', 'vigil', true, {}, 'declared',
+    );
+    expect(out.rejections).toEqual([]);
+    const { e } = stop(out.state);
+    expect(e.need.what).toBe('parley');
+    const pay = e.view.terms.find((t) => t.term === 'pay')!;
+    expect(pay.why ?? '').not.toMatch(/your own line/);
+  });
+});
+
+describe('laying down hulls is trivial', async () => {
+  const { onlyLaysDownHulls } = await import('../src/domain/refusals.js');
+  it('reads a build of the power’s own hulls', () => {
+    expect(onlyLaysDownHulls('Lay down six battleships at Vantic', {})).toBe(true);
+    expect(onlyLaysDownHulls('Build four escorts and a lifter at Kalzir', {})).toBe(true);
+  });
+  it('leaves anything that sails, raises or sends, or builds no hull, alone', () => {
+    expect(onlyLaysDownHulls('Lay down six battleships at Vantic and take Threx', { moves: [{}] })).toBe(false);
+    expect(onlyLaysDownHulls('Build a factory at Vantic', {})).toBe(false);
+    expect(onlyLaysDownHulls('Send the battleships at Vantic to Threx', {})).toBe(false);
+  });
+});

@@ -43,7 +43,7 @@ import {
   hullsAt,
 } from '../domain/state.js';
 import { classifyPrinciple, classifyPrinciples, enforcedByDrift } from '../domain/compulsions.js';
-import { checkGround, fixturesOnly, shipsFiledAsFixtures, foundingRefusal, foundsInWords, ruledFixture, holdToRuling, INVENTED_REFUSAL_NOTE, inventedRefusal, ownOperativeNamed, type RulingBounds } from '../domain/refusals.js';
+import { checkGround, fixturesOnly, shipsFiledAsFixtures, onlyLaysDownHulls, foundingRefusal, foundsInWords, ruledFixture, holdToRuling, INVENTED_REFUSAL_NOTE, inventedRefusal, ownOperativeNamed, type RulingBounds } from '../domain/refusals.js';
 import { concessionBudget, withinBudget } from '../domain/leverage.js';
 import { callStructured } from './client.js';
 import { ASSET_ARCHETYPES, serializeArchetypes } from '../domain/assets.js';
@@ -801,7 +801,12 @@ export async function resolveAction(
   }
   // Laying down the power's own hulls is `trivial`. A build the arbiter filed
   // as a fixture was priced as one, DC 11, and failed (bughunt 2026-12-08).
-  if (shipsFiledAsFixtures(priced.appraisal.founds ?? []) && priced.appraisal.admissible && (priced.appraisal.difficulty ?? 0) > TRIVIAL_DC) {
+  if (
+    (shipsFiledAsFixtures(priced.appraisal.founds ?? []) || onlyLaysDownHulls(action, priced.appraisal)) &&
+    priced.appraisal.admissible &&
+    !priced.appraisal.negotiation &&
+    (priced.appraisal.difficulty ?? 0) > TRIVIAL_DC
+  ) {
     priced = { ...priced, appraisal: { ...priced.appraisal, difficulty: TRIVIAL_DC } };
   }
   // A levy on barracks already full raises nothing, and that is on the board
