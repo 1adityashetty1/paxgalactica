@@ -775,7 +775,7 @@ let combatInteractive = false;
 
 /** What a battle the player commands still needs from them. */
 export interface BattleNeed {
-  what: 'parley' | 'opening' | 'round' | 'ground';
+  what: 'approach' | 'parley' | 'opening' | 'round' | 'ground';
   /** The round whose orders are wanted; 0 for the opening and the ground. */
   round: number;
 }
@@ -823,6 +823,15 @@ export function lastLogWord(state: WorldState): string {
 /** An operative's d20: its id, and from journal version 37 the last word in the log. */
 function operativeRoll(state: WorldState, kind: string, agentId: string): number {
   return rollD20(state.turn, saltWithLog ? `${kind}:${agentId}:${lastLogWord(state)}` : `${kind}:${agentId}`);
+}
+
+/** A compulsion defied in battle, charged and told to the power alone. */
+function chargeCompulsion(state: WorldState, factionId: string, did: string, principle: string): void {
+  const sheet = state.factions.find((f) => f.id === factionId);
+  if (!sheet) return;
+  const before = sheet.dissent;
+  sheet.dissent = Math.min(100, before + COMPULSION_BREACH_DISSENT);
+  logEvent(state, 'system', `${sheet.name}: dissent +${sheet.dissent - before} (now ${sheet.dissent}/100) — ${did}: ${principle}`, factionId, [factionId]);
 }
 
 /** Why an op cannot come by this path, in words a correction pass can act on. */
@@ -3509,6 +3518,13 @@ export interface LegacyRules {
   oneJumpOnce?: boolean;
   /** Standing guard in another power's orbit needs its basing rights or a war (journal version 32). */
   guardNeedsBasing?: boolean;
+  /**
+   * The player's declared moves sail anywhere: whether a fleet arriving over a
+   * world held by a power the player is not at war with attacks is asked on
+   * arrival (`BattleRules.approachStop`), not read off the order (journal
+   * version 41).
+   */
+  playerChoosesOnArrival?: boolean;
   /** A letter of marque's stipend runs from the paymaster to the raider (journal version 34). */
   marqueStipendToRaider?: boolean;
   /**
@@ -3698,6 +3714,13 @@ export interface BattleRules {
    * (`battle-rounds.ts`). Journal version 40.
    */
   roundedBattles?: boolean;
+  /**
+   * A player's fleet arriving over a world held by a power it is not at war
+   * with, and has no basing rights from, stops to ask whether it attacks or
+   * stands off; and a line against conquest closes the landing at the ground
+   * stop rather than the order at its declaration. Journal version 41.
+   */
+  approachStop?: boolean;
 }
 
 /**
@@ -3842,6 +3865,7 @@ function applyOpsUnderRules(
     cessionFromTarget = true,
     oneJumpOnce = true,
     guardNeedsBasing = true,
+    playerChoosesOnArrival = true,
     marqueStipendToRaider = true,
     adhocForcesAreFleets = true,
     yardQueue = true,
@@ -3853,6 +3877,8 @@ function applyOpsUnderRules(
     declaredMovesNameForce = true,
     fullBarracksRefused = true,
   } = legacy;
+  /** The player's own declared batch, whose moves are asked on arrival (journal version 41). */
+  const declaredByPlayer = playerChoosesOnArrival && path === 'declared' && actor === input.playerFactionId;
   const state = cloneState(input);
   // Worlds a fleet landed on at once this batch, as `faction:system`: a move out
   // of one of them sails, so one-jump moves cannot be chained (`oneJumpOnce`).
@@ -4371,7 +4397,13 @@ function applyOpsUnderRules(
     // as an attack and lost a battleship (bughunt 2026-10-27). Without basing
     // rights it is refused; at war, holding back the landing is an attack in
     // orbit and goes ahead.
-    if (guardNeedsBasing && op.op === 'issue_order' && op.holdLanding && isMovementType(op.type)) {
+    if (
+      guardNeedsBasing &&
+      !declaredByPlayer &&
+      op.op === 'issue_order' &&
+      op.holdLanding &&
+      isMovementType(op.type)
+    ) {
       const there = getSystem(state, op.targetId);
       const holder = there?.controllerFactionId ?? null;
       if (
@@ -7439,12 +7471,15 @@ function applyOpsUnderRules(
           }
           // Troops sent at a world the mover does not hold, a guest's excepted:
           // conquest of a rival's world or of one that answers to nobody.
+          // The player's own declared move is read where its troops would go
+          // down instead (journal version 41, `BattleRules.approachStop`).
           if (
             isMovementType(op.type) &&
             holder !== op.factionId &&
             !isGuestOf(state, op.factionId, holder) &&
             (force.lifter ?? 0) > 0 &&
-            !op.holdLanding
+            !op.holdLanding &&
+            !declaredByPlayer
           ) {
             recordAct('invasion_launched', op.factionId, [other]);
           }
@@ -13709,6 +13744,7 @@ function resolveBattle(
     stationBesidePeers = true,
     stationAlone = true,
     roundedBattles = true,
+    approachStop = true,
   } = rules;
   const target = state.systems.find((s) => s.id === systemId);
   if (!target) {
@@ -13961,6 +13997,87 @@ function resolveBattle(
   const attackers: [string, ShipStack][] = sweep
     ? [[holder!, arriving.get(holder!)!]]
     : [...arriving.entries()].filter(([id]) => id !== holder && !guest(id));
+  /* ---------- The approach: does the player's fleet attack? ---------- */
+  //
+  // Journal version 41. Whether a fleet sent over a world held by a power the
+  // player is not at war with means to fight was read off the order — its
+  // lifters, and whether the words said "without landing" — and refused or
+  // fought on that reading. It is asked here instead, on arrival and before
+  // anything is fired or any pact is broken: attack, or stand off. A fleet that
+  // stands off stays in the orbit, free to sail on, and fires on nobody.
+  const me = state.playerFactionId;
+  let stoodOff: string | null = null;
+  const mineArriving = attackers.find(([id]) => id === me);
+  if (approachStop && !sweep && holder !== null && holder !== me && mineArriving && !warsFor(state, me).includes(holder)) {
+    const pact = treatyBetween(state.treaties, state.turn, me, holder, PEACE_TREATIES);
+    const truce = truceBetween(state.truces, state.turn, me, holder);
+    const breaks = truce
+      ? `Attacking breaks your truce with ${nameOf(holder)}.`
+      : pact
+        ? `Attacking breaks your ${treatyWord(pact.type)} with ${nameOf(holder)}.`
+        : null;
+    const recordedApproach = combatChoices?.[`${systemId}:${state.turn}`];
+    const given = recordedApproach ? SideChoicesSchema.parse(recordedApproach).approach : undefined;
+    const sentToGuard = orders.filter((o) => o.factionId === me).every((o) => o.holdLanding === true);
+    let answer = given;
+    if (answer === undefined && combatInteractive) {
+      const contingent = (id: string, stack: ShipStack): EngagementContingent => ({ factionId: id, factionName: nameOf(id), stack });
+      throw new BattleNeedsOrders(`${systemId}:${state.turn}`, systemId, 'attack', { what: 'approach', round: 0 }, {
+        battleId: `${systemId}:${state.turn}`,
+        siteId: systemId,
+        siteName: target.name,
+        turn: state.turn,
+        side: 'attack',
+        need: { what: 'approach', round: 0 },
+        terms: [],
+        speaker: null,
+        speakerFactionId: null,
+        speech: null,
+        breaks,
+        holder,
+        garrison: target.garrison,
+        garrisonMax: target.garrisonMax,
+        attackers: attackers.map(([id, st]) => contingent(id, st)),
+        defenders: presentAt(target).filter(([id, n]) => n > 0 && !attackers.some(([a]) => a === id)).map(([id]) => contingent(id, stackAt(target, id))),
+        attackMod: 0,
+        defendMod: 0,
+        approach: null,
+        answer: null,
+        committed: { attack: false, defend: false },
+        rounds: [],
+        maxRounds: MAX_ROUNDS,
+        mayWithdraw: true,
+        troops: sentToGuard ? 0 : carryOf(mineArriving[1]),
+        settled: [],
+      });
+    }
+    // Unasked, a fleet sent to stand guard stands off, and any other attacks:
+    // what the order said is all there is to go on.
+    answer ??= sentToGuard ? 'standoff' : 'attack';
+    if (answer === 'standoff') {
+      stoodOff = me;
+      attackers.splice(attackers.indexOf(mineArriving), 1);
+      land(me, mineArriving[1]);
+      for (const o of orders) if (o.factionId === me) for (const c of ridersOf(state, o)) c.atSystemId = systemId;
+      if (attackers.length > 0) logEvent(state, 'order', `${nameOf(me)} stands off over ${target.name} and fires on nobody.`, me);
+    }
+  }
+
+  /**
+   * The player's line against conquest, if they have one, read where troops
+   * would go down rather than where the order was given (journal version 41).
+   * A red line keeps their troops aboard; a compulsion lets them land, at its
+   * price.
+   */
+  const conquestLine =
+    approachStop && attackers.some(([id]) => id === me)
+      ? linesCrossed(state.factions, [{ kind: 'invasion_launched', actor: me, with: holder ? [holder] : [], opIndex: -1 }], [me])[0]
+      : undefined;
+  if (conquestLine?.kind === 'red_line' && (arriving.get(me)?.lifter ?? 0) > 0 && !holding.has(me)) {
+    holding.add(me);
+    logEvent(state, 'order', `${nameOf(me)} keeps its troops aboard over ${target.name}: ${conquestLine.principle}`, me, [me]);
+  }
+
   const guests = [...arriving.entries()].filter(([id]) => guest(id));
   // In a sweep the holder's arriving hulls are the attacking force, so they
   // must not also be landed before the fight.
@@ -13969,8 +14086,9 @@ function resolveBattle(
 
   if (attackers.length === 0) {
     const who = [...arriving.keys()].map(nameOf).join(' and ');
-    const note =
-      guests.length > 0 && holder !== null
+    const note = stoodOff
+      ? `${nameOf(stoodOff)} stands off over ${target.name} and fires on nobody.`
+      : guests.length > 0 && holder !== null
         ? `${guests.map(([id]) => nameOf(id)).join(' and ')} puts in at ${target.name} under ${treatyWord('basing_rights')}.`
         : guests.length > 0
           ? `${guests.map(([id]) => nameOf(id)).join(' and ')} ${guests.length > 1 ? 'take' : 'takes'} station over ${target.name}${
@@ -14111,9 +14229,10 @@ function resolveBattle(
     }
   }
 
-  // Safe default: everyone else present is a defender.
+  // Safe default: everyone else present is a defender — but a fleet that
+  // stood off came to fight nobody, and is not drawn into somebody else's attack.
   const defenders: [string, ShipStack][] = presentAt(target)
-    .filter(([id, n]) => !attackerIds.has(id) && n > 0)
+    .filter(([id, n]) => !attackerIds.has(id) && id !== stoodOff && n > 0)
     .map(([id]) => [id, stackAt(target, id)]);
   for (const [id] of defenders) {
     const named = fleetsAt(target, id).filter((f) => f.number > 0).map((f) => fleetName(id, f));
@@ -14296,9 +14415,18 @@ function resolveBattle(
   // garrisons of 2–5, and skipping the ground phase for them made every
   // neutral in the galaxy a free pickup whose militia you then inherited
   // intact. Unaligned means nobody speaks for it, not that nobody defends it.
+  if (holder === null && defenceForce === 0 && target.garrison <= 0 && attackers.every(([id]) => conquestLine?.kind === 'red_line' && id === me && holding.has(me))) {
+    // Only a power keeping its troops aboard by its own line came: it takes station.
+    for (const [id, st] of attackers) land(id, st);
+    for (const officer of riders) officer.atSystemId = systemId;
+    const note = `${coalition} ${verb('takes', 'take')} station over ${target.name}, and lands nobody.`;
+    logEvent(state, 'order', note, me);
+    return { note, report: null };
+  }
   if (holder === null && defenceForce === 0 && target.garrison <= 0) {
     for (const [id, st] of attackers) land(id, st);
-    const owner = strongestBy(attackShare, tonsIn);
+    const takers = conquestLine?.kind === 'red_line' ? new Map([...attackShare].filter(([id]) => id !== me)) : attackShare;
+    const owner = strongestBy(takers, tonsIn);
     target.controllerFactionId = owner;
     const seatNote = onWorldChangesHands(state, target, holder, 'conquest', () => mintId(state, 'ast'));
     if (seatNote) logEvent(state, 'system', seatNote, owner);
@@ -14620,6 +14748,7 @@ function resolveBattle(
       speaker: at.speaker ?? null,
       speakerFactionId: at.speakerFactionId ?? null,
       speech: null,
+      breaks: null,
       holder,
       garrison: target.garrison,
       garrisonMax: target.garrisonMax,
@@ -14728,15 +14857,7 @@ function resolveBattle(
         const amount = Math.min(paid, payer.credits);
         payer.credits -= amount;
         payee.credits += amount;
-        if (payLine?.kind === 'compulsion') {
-          const before = payer.dissent;
-          payer.dissent = Math.min(100, before + COMPULSION_BREACH_DISSENT);
-          logEvent(
-            state, 'system',
-            `${payer.name}: dissent +${payer.dissent - before} (now ${payer.dissent}/100) — paid ${enemyName} to leave the field: ${payLine.principle}`,
-            player, [player],
-          );
-        }
+        if (payLine?.kind === 'compulsion') chargeCompulsion(state, player, `paid ${enemyName} to leave the field`, payLine.principle);
       }
       // Who leaves the field. Nobody has fired, so nobody is bled.
       const enemyLeaves = settled.term === 'they_withdraw' || settled.term === 'pay' || settled.term === 'surrender';
@@ -15351,6 +15472,10 @@ function resolveBattle(
       if (ground === 'hold') for (const id of attackShare.keys()) holding.add(id);
       if (tactics) tactics.ground = ground;
     }
+  }
+  // A compulsion against conquest lets the troops go down, and charges for it.
+  if (conquestLine?.kind === 'compulsion' && !holding.has(me) && (attackShare.get(me)?.lifter ?? 0) > 0) {
+    chargeCompulsion(state, me, say`put troops down on ${target.name}`, conquestLine.principle);
   }
 
   /* ---------- Phase 2: ground assault ---------- */

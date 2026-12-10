@@ -195,10 +195,13 @@ describe("the player's battle is fought in rounds", () => {
       }
     };
     const fight = { term: 'fight' } as const;
-    expect(needs({})).toEqual({ what: 'parley', round: 0 });
-    expect(needs({ [id]: { parley: fight } })).toEqual({ what: 'opening', round: 0 });
-    expect(needs({ [id]: { parley: fight, opening: 'direct' } })).toEqual({ what: 'round', round: 1 });
-    expect(needs({ [id]: { parley: fight, opening: 'direct', rounds: [{ withdraw: true }] } })).toBeNull();
+    const attack = 'attack' as const;
+    // Drajk and Arkane are not at war: the fleet is asked first whether it attacks.
+    expect(needs({})).toEqual({ what: 'approach', round: 0 });
+    expect(needs({ [id]: { approach: attack } })).toEqual({ what: 'parley', round: 0 });
+    expect(needs({ [id]: { approach: attack, parley: fight } })).toEqual({ what: 'opening', round: 0 });
+    expect(needs({ [id]: { approach: attack, parley: fight, opening: 'direct' } })).toEqual({ what: 'round', round: 1 });
+    expect(needs({ [id]: { approach: attack, parley: fight, opening: 'direct', rounds: [{ withdraw: true }] } })).toBeNull();
   });
 
   it('obeys the recorded choices', () => {
@@ -269,9 +272,16 @@ describe("the player's battle is fought in rounds", () => {
  * The parley, and how every battle ends
  * ------------------------------------------------------------------------ */
 
+/** Drajk and Arkane at war, so an attack between them asks no approach. */
+function atWar(s: WorldState): WorldState {
+  s.factions.find((f) => f.id === 'drajk')!.disposition.freeworlds = -80;
+  s.factions.find((f) => f.id === 'freeworlds')!.disposition.drajk = -80;
+  return s;
+}
+
 /** Drajk's attack on Arkane's world, with `defence` in orbit and Arkane's resolve as given. */
 function parleyBoard(defence: ShipStack, resolve = 19): WorldState {
-  const s = createSeedState('drajk');
+  const s = atWar(createSeedState('drajk'));
   s.factions.find((f) => f.id === 'freeworlds')!.stats.resolve = resolve;
   setStackAt(sys(s, 'ark-5'), 'drajk', { battleship: 14, escort: 6, lifter: 4 });
   setStackAt(sys(s, 'ark-6'), 'freeworlds', defence);
@@ -319,7 +329,7 @@ describe('the parley', () => {
   });
 
   it('calls a defence the salvo sinks destroyed, not uncontested', () => {
-    const s = createSeedState('drajk');
+    const s = atWar(createSeedState('drajk'));
     setStackAt(sys(s, 'ark-5'), 'drajk', { battleship: 10, torpedo_boat: 10 });
     setStackAt(sys(s, 'ark-6'), 'freeworlds', { battleship: 1, escort: 1 });
     const issued = applyOps(
@@ -380,7 +390,7 @@ describe('the parley', () => {
     expect(dissent(bought)).toBeGreaterThan(dissent(d.before));
     expect(bought.eventLog.some((e) => e.text.includes('tribute is refused'))).toBe(true);
     // Attacking: paying the holder to leave its own orbit is no tribute.
-    const s = createSeedState('freeworlds');
+    const s = atWar(createSeedState('freeworlds'));
     setStackAt(sys(s, 'ark-6'), 'freeworlds', { battleship: 14, escort: 6, lifter: 4 });
     setStackAt(sys(s, 'ark-5'), 'drajk', { battleship: 3 });
     const issued = applyOps(

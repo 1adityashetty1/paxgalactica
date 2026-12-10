@@ -64,6 +64,11 @@ describe('the battle screen, end to end', () => {
 
   it('stops at the parley, the opening, then each round, then lands the turn', async () => {
     let { session, out } = await step(ROUTES.endturn, await sailing(), { fight: true });
+    // Not at war with Arkane: the fleet is asked first whether it attacks.
+    const arriving = out.combat as EngagementView;
+    expect(arriving.need).toEqual({ what: 'approach', round: 0 });
+    expect((await call(ROUTES.battle, session, { battleId: arriving.battleId, ground: 'take' })).result.status).toBe(400);
+    ({ session, out } = await step(ROUTES.battle, session, { battleId: arriving.battleId, approach: 'attack' }));
     const first = out.combat as EngagementView;
     expect(first.need).toEqual({ what: 'parley', round: 0 });
     // The other side speaks, and the terms it would take are on the table.

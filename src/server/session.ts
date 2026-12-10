@@ -820,7 +820,10 @@ export class GameSession {
     const choices = { ...combat.choices };
     const mine = SideChoicesSchema.parse(choices[view.battleId] ?? {});
     const { what, round } = view.need;
-    if (what === 'parley') {
+    if (what === 'approach') {
+      if (!order.approach) throw new ApiFailure('bad_request', 'Attack, or stand off.');
+      mine.approach = order.approach;
+    } else if (what === 'parley') {
       const term = order.parley?.term;
       const offer = view.terms.find((t) => t.term === term);
       if (!order.parley || !offer) {

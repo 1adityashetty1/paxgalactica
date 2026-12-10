@@ -44,7 +44,7 @@ export function BattleStage({
   if (ending) return <EndingStage state={state} report={ending} />;
   if (!view) return null;
 
-  const drawingUp = view.need.what === 'opening' || view.need.what === 'parley';
+  const drawingUp = view.need.what === 'opening' || view.need.what === 'parley' || view.need.what === 'approach';
   const editable = view.need.what === 'opening';
   const site = state.systems.find((s) => s.id === view.siteId);
   const holder = view.holder ? getFaction(state, view.holder) : undefined;

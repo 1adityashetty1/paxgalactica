@@ -280,6 +280,7 @@ export function unseenEndings(settled: readonly BattleReport[], seen: ReadonlySe
 /** What the screen is asking for, as a heading. */
 export function needHeading(view: EngagementView): string {
   const { what, round } = view.need;
+  if (what === 'approach') return 'On arrival';
   if (what === 'parley') return 'Before first blood';
   if (what === 'opening') return view.side === 'attack' ? 'Choose your approach' : 'Choose how to meet them';
   if (what === 'round') return `Round ${round} of ${view.maxRounds}`;

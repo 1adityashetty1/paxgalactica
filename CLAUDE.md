@@ -6508,7 +6508,10 @@ instead, and the arbiter, resolution and counsellor prompts know the
 difference. **Standing guard is peaceful, so another power's orbit needs its basing rights**
 (journal version 32, `guardNeedsBasing`): sent without landing over a world a
 power holds that you are not at war with, a fleet is refused, and the order
-spends no action; at war it is an attack in orbit that lands nobody. And a
+spends no action; at war it is an attack in orbit that lands nobody. The
+player's own declared moves are no longer refused this way from journal
+version 41: they sail and are asked on arrival (see *"A fleet is asked whether
+it attacks"*). And a
 fleet with no lift arriving over a militia nobody else orbits takes station
 rather than being reported as a battle (`stationAlone`). **Landing is an action of its own**: the Fleets tab's
 and Command tab's move buttons draft a move *without landing* for a fleet
@@ -7479,6 +7482,36 @@ cession with the garrison standing.
 terms, either side withdrew or was destroyed, stalemate), `ground` (taken,
 surrendered, thrown back, held, no lift, force spent, or none) and the parley's
 `terms`. The design's §8 has the table of which go together.
+
+### A fleet is asked whether it attacks
+
+Journal version 41 (`BattleRules.approachStop`, `LegacyRules.playerChoosesOnArrival`).
+Whether a player's fleet sent over a world held by a power they are not at war
+with meant to fight was read off the order: its lifters, and whether the words
+said "without landing". The Combine's "strike their line over Vantic, without
+landing, not a conquest" was refused as an invasion, then refused again for
+want of basing rights (bughunt 2026-12-09). Words are too brittle a thing to
+decide an act of war on, so it is asked instead:
+
+- **At declaration** the player's move simply sails. It is not refused for
+  want of basing rights, and records no `invasion_launched` for the lines to
+  read.
+- **On arrival**, before any pact is broken or anything is fired, the tick
+  stops at an **approach** (`BattleNeed` `approach`, `SideChoices.approach`):
+  **attack** — the battle runs, and a pact or truce it breaks is priced as
+  before, said on the screen (`EngagementView.breaks`) — or **stand off**: no
+  battle, and the fleet stays in the orbit, free to sail on. A fleet that
+  stood off is not drawn into a third power's attack the same turn. War, basing
+  rights or the player's own world skip the stop. Unasked (End Turn without
+  fighting), a fleet sent to stand guard stands off and any other attacks.
+- **Where troops would go down**, a line against conquest is read
+  (`conquestLine`): a red line keeps the player's troops aboard, said in the
+  log — on a militia nobody holds as in a battle — and a compulsion lets them
+  land and charges `COMPULSION_BREACH_DISSENT`.
+
+Per contingent, not per side: an ally leading the attack does not decide
+whether the player's own fleet joins it. Bots and reactions keep the rules
+they had.
 
 ### The battle screen
 

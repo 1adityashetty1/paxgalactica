@@ -110,6 +110,8 @@ export type ParleyOffer = z.infer<typeof ParleyOfferSchema>;
  * reach the same answer.
  */
 export const SideChoicesSchema = z.object({
+  /** On arrival over a world held by a power at peace with the player: fight, or stand off. */
+  approach: z.enum(['attack', 'standoff']).optional(),
   /** What was settled before first blood. Absent: they fight. */
   parley: ParleyChoiceSchema.optional(),
   deployment: DeploymentSchema.optional(),

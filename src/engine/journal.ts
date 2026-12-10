@@ -18,7 +18,7 @@ import { SideChoicesSchema } from '../domain/battle-rounds.js';
  */
 
 /** Bumped when a change would otherwise make an older journal replay differently. */
-export const JOURNAL_VERSION = 40;
+export const JOURNAL_VERSION = 41;
 
 export const JournalEntrySchema = z.discriminatedUnion('kind', [
   z.object({
@@ -136,6 +136,7 @@ export const JournalVersionSchema = z.union([
   z.literal(38),
   z.literal(39),
   z.literal(40),
+  z.literal(41),
 ]);
 
 export const JournalSchema = z.object({
@@ -448,6 +449,9 @@ export function replay(
     // A fleet sent to stand guard in another power's orbit, without its basing
     // rights and not at war, sailed in and was fought as an attack.
     guardNeedsBasing: parsed.version >= 32,
+    // A player's move over a peaceful power's world was refused, or fought,
+    // on what the order said; it now sails and is asked on arrival.
+    playerChoosesOnArrival: parsed.version >= 41,
     // A letter of marque could have its raider pay the paymaster a stipend.
     marqueStipendToRaider: parsed.version >= 34,
     // A force written smaller than a fleet sailed the whole fleet, and one
@@ -496,6 +500,9 @@ export function replay(
       stationAlone: parsed.version >= 32,
       // Every battle was one exchange on one roll, the player's included.
       roundedBattles: parsed.version >= 40,
+      // The player's fleet over a peaceful power's world attacked or not as
+      // the order read; and a line against conquest was read at declaration.
+      approachStop: parsed.version >= 41,
     },
   };
 

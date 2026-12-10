@@ -116,6 +116,23 @@ function Orders({
         <span className="muted">{Math.round(odds * 100)}% of the weight is yours</span>
       </div>
 
+      {view.need.what === 'approach' && (
+        <div className="bp-choices">
+          <p className="bp-note">
+            {say`Your {group} has arrived over ${view.siteName}, held by a power you are not at war with.`}
+            {view.breaks ? ` ${view.breaks}` : ''}
+          </p>
+          <button type="button" className="bp-choice" disabled={waiting} onClick={() => onOrder({ battleId: id, approach: 'attack' })}>
+            <strong>Attack</strong>
+            <span>Open fire. This is an act of war.</span>
+          </button>
+          <button type="button" className="bp-choice" disabled={waiting} onClick={() => onOrder({ battleId: id, approach: 'standoff' })}>
+            <strong>Stand off</strong>
+            <span>{say`Hold the {presence} and fire on nobody. The {group} stays here, free to {move} on.`}</span>
+          </button>
+        </div>
+      )}
+
       {view.need.what === 'parley' && <Parley state={state} view={view} disabled={waiting} onOrder={onOrder} />}
 
       {view.need.what === 'opening' && (

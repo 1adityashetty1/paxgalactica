@@ -536,6 +536,7 @@ export const EndTurnRequestSchema = z.object({ fight: z.boolean().default(false)
 /** One choice in a battle the turn stopped at: whichever its `need` asks for. */
 export const BattleOrderRequestSchema = z.object({
   battleId: z.string(),
+  approach: z.enum(['attack', 'standoff']).optional(),
   parley: ParleyChoiceSchema.optional(),
   opening: z.union([ApproachSchema, AnswerSchema]).optional(),
   deployment: DeploymentSchema.optional(),
