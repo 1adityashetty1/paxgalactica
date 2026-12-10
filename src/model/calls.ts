@@ -32,6 +32,7 @@ import {
   type ReactionSet,
   type ResolutionOutput,
   cappedProse,
+  SECOND_ACT,
 } from '../domain/ops.js';
 import {
   effectiveStats,
@@ -1010,7 +1011,14 @@ export async function resolveAction(
   // attribute; written by the engine after the roll (`foundsAsRuled`).
   const founds =
     priced.appraisal.admissible && !priced.appraisal.negotiation && priced.appraisal.overt !== false
-      ? (fixturesOnly(priced.appraisal.founds ?? []).length ? fixturesOnly(priced.appraisal.founds ?? []) : foundsInWords(state, action))
+      ? fixturesOnly(priced.appraisal.founds ?? []).length
+        ? fixturesOnly(priced.appraisal.founds ?? [])
+        : // Not when the build was the act set aside as a second one: "lay down
+          // four escorts and found a hospital" said the hospital was not done,
+          // and the words raised it anyway (bughunt 2026-12-10).
+          (priced.appraisal.unexpressed ?? '').includes(SECOND_ACT)
+          ? []
+          : foundsInWords(state, action)
       : [];
   const cannotFound = founds.map((f) => foundingRefusal(state, state.playerFactionId, f)).find((r) => r !== null);
   if (cannotFound) {

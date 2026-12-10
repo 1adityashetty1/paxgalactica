@@ -2691,6 +2691,9 @@ export type DeclaredRuling = z.infer<typeof DeclaredRulingSchema>;
  * player to declare or negotiate it on its own. A ruling that is nothing but a
  * negotiation is the negotiation ruling.
  */
+/** How `oneActPerRuling` opens the note for an overt part it set aside. */
+export const SECOND_ACT = 'a second act, which needs an order of its own';
+
 export function oneActPerRuling(value: unknown): unknown {
   const r = value as { kind?: unknown; parts?: unknown };
   if (!r || typeof r !== 'object' || r.kind !== 'act' || !Array.isArray(r.parts)) return value;
@@ -2701,7 +2704,7 @@ export function oneActPerRuling(value: unknown): unknown {
   let overt = 0;
   const kept = parts.flatMap((p) => {
     if (p.kind === 'overt' && overt++ === 0) return [p];
-    if (p.kind === 'overt') return [{ kind: 'unexpressed', outcome: clip(`a second act, which needs an order of its own — ${said(p)}`) }];
+    if (p.kind === 'overt') return [{ kind: 'unexpressed', outcome: clip(`${SECOND_ACT} — ${said(p)}`) }];
     if (p.kind === 'negotiation') {
       const who = Array.isArray(p.withFactionIds) ? p.withFactionIds.join(' and ') : 'another power';
       return [{ kind: 'unexpressed', outcome: clip(`Needs ${who} to agree; open a channel: ${said(p)}`) }];
