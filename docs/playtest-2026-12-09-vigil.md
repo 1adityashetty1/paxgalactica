@@ -29,7 +29,7 @@ with six troops ashore.
   defenders lose 0."* Removing the line changes the event log, which salts
   operative rolls, so it needs its own journal version.
 - **The extraction narrative said Meridian bid for Longburn**, a Drajk notable
-  the Vigil held; Meridian had said Longburn could stay where he was.
+  the Vigil held; Meridian had said Longburn could stay where they were.
 
 ## Spend
 
