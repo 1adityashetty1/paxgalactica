@@ -417,7 +417,7 @@ import {
   type WorldState,
 } from './state.js';
 import { asSentence, count, doneAt, possessive } from './words.js';
-import { assetKindWord, assetUnit, countUnits, forceWord, meaning, noteTitle, orderWord, rimEventTitle, rimEventWord, say, slugWords, treatyWord, unitWord } from '../skin/lexicon.js';
+import { amount as amountOf, assetKindWord, assetUnit, countUnits, forceWord, meaning, noteTitle, orderWord, rimEventTitle, rimEventWord, say, slugWords, treatyWord, unitWord } from '../skin/lexicon.js';
 
 /** A message with every bare faction id put as that power's name; a quoted id is left as written. */
 function namedPowers(state: WorldState, text: string): string {
@@ -2385,7 +2385,7 @@ function moveConserved(
     if (!receiver) continue;
     const share = Math.floor((pot * amount) / claimed);
     receiver.credits += share;
-    notes.push(say`${receiver.name} receives ${share} {money_units} under ${label}.`);
+    notes.push(`${receiver.name} receives ${amountOf('money', share)} under ${label}.`);
   }
 
   for (const note of notes) logEvent(state, 'diplomacy', note, logTo);
