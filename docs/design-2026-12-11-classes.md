@@ -1,6 +1,6 @@
 # The three fighting classes, in a battle fought in rounds
 
-**Status:** design, not built. Follows `docs/design-2026-12-07-combat.md`, whose phases 1–4 are built (journal version 42).
+**Status:** design, not built. Rulings of 2026-12-11 folded in. Follows `docs/design-2026-12-07-combat.md`, whose phases 1–4 are built (journal version 42).
 
 ## Why
 
@@ -25,6 +25,10 @@ The fix is not a constant. Each class needs a job that only rounds and positions
 - **The three classes are redesigned for the round battle**, to be unique and valuable there.
 - **A reserve is able to respond to a flank, and battleships and escorts should both be useful there**, each in their own way.
 - **Officers cannot command from a reserve.** They must be in their battle line to affect the battle.
+- **Officers are always with the line**, whatever their school, lift officers included.
+- **Defenders make whatever decisions they like, wings included.**
+- **Armour is damage within the battle that heals afterwards.**
+- **Battles the player is not in stay a single roll**, but that roll should approximate the elements of the full battle.
 
 ## 1. A job for each class
 
@@ -39,11 +43,12 @@ A triangle, but one that plays out over the rounds rather than in a single sum. 
 
 ### The battleship: endurance and armour
 
-- **Armour.** Of the gun fire that lands on battleships, `ARMOUR` (sweep 0.25–0.5) is turned aside. A torpedo salvo is not. This is what makes the line the thing that lasts to round 3, and what makes the boat its answer.
+- **Armour is damage that heals.** A battleship hit by gun fire is first **damaged** and only then destroyed: gun fire landing on battleships damages whole ones before it sinks damaged ones, so a battleship takes twice its tonnage of gun fire to sink. A damaged battleship fires at `DAMAGED_FIRE` (sweep 0.4–0.6) of its weight. A **torpedo** ignores armour: a salvo sinks whole battleships outright. After the battle every damaged battleship is whole again; nothing is stored between battles. This is what makes the line the thing that lasts to round 3, and what makes the boat its answer.
+- **It gives the reserve a reason.** By round 3 a line that has fought is mostly damaged and firing at half. Battleships held in reserve come in whole and at full weight, which is the fresh blow a reserve exists to deliver.
 - **It holds the orbit.** After `MAX_ROUNDS`, if neither side has broken, the side with the greater line weight (battleships engaged) holds the orbit, and may land if it is the attacker. Today a stalemate lands nobody. A battle a battleship fleet grinds out to the end is now a battle it can win.
 - **It is slow.** A battleship cannot stand on the wing. A flank is made by the light classes, so choosing to flank is choosing to send the light classes round.
 
-**Open:** armour as a discount (above) or as damage within the battle, where a battleship is hurt before it is destroyed (firing at half while hurt) and is whole again after the battle. The second gives the rounds more texture and still keeps no state between battles. The discount is simpler and is the first thing to sweep.
+Damage is tracked inside the fight only: each position carries a count of damaged battleships beside its stack, the report shows how many were damaged and how many sunk, and the positions handed back to the reducer carry whole stacks.
 
 ### The escort: speed
 
@@ -64,10 +69,12 @@ A triangle, but one that plays out over the rounds rather than in a single sum. 
 |---|---|---|---|
 | **van** | not usual; takes fire first | the screen and interceptor | not usual |
 | **line** | the main exchange | adds weight | fires its salvo in round 1 |
-| **wing** | cannot stand here | flanks: arrives round 2 behind the van | flanks: salvo in round 2, past the screen |
+| **wing** | cannot stand here | flanks: arrives round 2 behind the enemy van | flanks: salvo in round 2, past the screen |
 | **reserve** | the heavy counterpunch (§3) | the interceptor and rearguard (§3) | the salvo held for its moment |
 
 The reserve stops being a place warships go to waste, because each class does something different from it.
+
+**Both sides have all four bands.** A defender may put a wing out as an attacker may: a counter-flank that arrives in round 2 behind the attacker's van. If both sides put out a wing, the two wings meet each other in round 2 before either reaches a line. An attacker has no blind answer to choose, so it meets a defender's wing with its reserve, as §3 describes for the defender.
 
 ## 3. The flank, and the reserve that meets it
 
@@ -94,16 +101,11 @@ A flank has to threaten something real, or nobody needs to meet it.
 
 ## 4. Officers command from the battle line
 
-An officer rides with a fleet, and now stands in a position: **where their fleet's flagship stands**, the heaviest armed class of the fleet they command (battleships if it has any). The Formation section gets a row for each officer, defaulting to the flagship's band, and the player may set them in any band where their fleet has an armed class.
+**Every officer stands in the line**, whatever their school, lift officers included. It is not a choice: there is no officer row in the Formation section, and no officer is ever on the wing or in the reserve. A contingent with nothing in its line has its officers with the van.
 
-- **An officer affects the battle only while engaged**: in the van or the line, on the wing once it has arrived, or in the reserve once it is committed. Until then their battle effect does nothing:
-  - `lineofbattle` adds its might to the side only while engaged;
-  - `gunnery` multiplies a salvo only if the officer is engaged when it is fired;
-  - `convoy` relieves the withdrawal only if engaged when the side breaks off.
-- **An officer in an uncommitted reserve is safe.** They fall only if what they stand with is destroyed, as now; a reserve that leaves whole on a withdrawal takes them with it.
-- **The lead officer** is still the senior officer of the largest contingent, but read among the officers engaged that round. If the lead officer is in reserve, the next engaged officer leads; if none is engaged, nobody does.
-- **`assault`** acts at the landing, which is not fought in a band. **Open:** whether an assault officer must be with the lift (the reserve, usually) or in the line when the orbit is won.
-- The bots, and every power the player does not command, put their officers in the line.
+- **So an officer always commands.** Their battle effects apply as now: `lineofbattle`'s might in every exchange, `gunnery`'s multiplier on every salvo their side fires, `convoy`'s relief on a withdrawal, and `assault`'s troops at the landing.
+- **And an officer is always at risk.** They fall when the line they stand in is destroyed, or with their contingent as now. Moving the battleships to the reserve does not take the officer with them: an officer is where the fighting is.
+- **The lead officer** is unchanged: the senior officer of the largest contingent.
 
 ## 5. The openings, recast by composition
 
@@ -119,12 +121,19 @@ Standoff changes most: today it is an extra round of torpedo salvos, and it beco
 
 ## 6. Battles the player is not in
 
-Every other battle is still `exchangeOnce`, the single exchange, and the harness boards and `pnpm fleetlab` are measured against it. Two choices:
+Every other battle stays a **single roll** (`exchangeOnce`): no rounds, no stops, no choices. But it should **approximate the elements of the full battle**, so a class is worth the same whether the player is in the fight or not, and the bots build the fleets the rules reward. Each element folds into the one exchange as an expected value:
 
-1. **Keep `exchangeOnce` as it is**, and calibrate the rounds so a player who never touches a control fights the battles the AI fights (the rule in the combat design's §4). The class jobs exist only in the player's battles.
-2. **Give `exchangeOnce` compressed versions** of the class jobs (armour, interception, pursuit), so a class means the same thing in every battle.
+| element of the round battle | in the single roll |
+|---|---|
+| the opening | each side's opening is drawn from its doctrine's weights (`policyApproach`, `policyAnswer`, already seeded); the right answer, or a fleet suited to its approach, tilts the exchange by the average edge it gives over the rounds |
+| armour | battleships count for more against gun fire: the loss each side takes is charged with battleships needing more gun fire to sink, and torpedo tonnage sinking them outright |
+| the torpedo salvo past what is left of the screen | the salvo goes past the screen as it would stand in the round the policy fires it, not as it stands before the battle |
+| interception | escorts destroy part of the incoming salvo before it lands |
+| the flank and the reserve | a flanking side's wing hits past the screen unless the other side guarded, at the average a met and an unmet flank give |
+| the pursuit | the withdrawal loss is scaled by the escorts each side has left |
+| officers | as now: always in the line, always commanding |
 
-**Recommended: 1 first, then 2 if the fleetlab shows the classes valued differently in the two.** A class whose worth depends on whether the player is in the battle is a class the bots build wrongly.
+**The target** is that, for the same two fleets with the bots' policy choices on both sides, the single roll and the rounds give the same outcome distribution: who holds the orbit, and what each side loses. `scripts/calibrate-rounds.mjs` already measures this; its drift is the number to minimise, and the harness boards must still pass `tests/balance.test.ts`.
 
 ## 7. Measuring it
 
@@ -134,26 +143,22 @@ Every constant above is swept, not chosen, in the rounds mode of `pnpm fleetlab`
 - **The best fleet is mixed.** The best attacker and defender carry all three classes, and beat any one- or two-class fleet by a margin.
 - **The opening matters.** The right answer instead of a blind one moves the outcome by at least `OPENING_TARGET` (say ten points of losses), and the approach a fleet should pick depends on what it brought.
 - **A reserve pays sometimes.** Against an attacker that flanks a third of the time, a defender with a reserve of each class does better than one without, and worse than one that guessed right.
-- **Officers matter where they stand.** An officer in reserve changes nothing until committed.
 - **Default choices** still land inside the single exchange's outcome bands (`scripts/calibrate-rounds.mjs`).
 
-The bots need rules for each before the harness can see any of it: an approach chosen by composition, a reserve kept and committed (boats when the enemy screen is spent, the rest when a flank shows), and officers in the line. A choice nobody makes is a choice nobody has measured.
+The bots need rules for each before the harness can see any of it: an approach chosen by composition, a wing and a reserve kept and committed (boats when the enemy screen is spent, the rest when a flank shows), on both sides. A choice nobody makes is a choice nobody has measured. These are the choices the player's opponent makes in the rounds, and the choices the single roll averages over.
 
 ## 8. Phases
 
 1. **Measure first.** A rounds mode for `pnpm fleetlab` that can sweep compositions, openings and reserves against each other, with the current rules, so every later step is compared against today.
 2. **The torpedo boat:** a salvo the round the boats are engaged, past the screen as it stands then.
 3. **The escort:** interception, the flank and the pursuit.
-4. **The battleship:** armour, holding the orbit at round 3, and the standoff.
-5. **The reserve:** meeting a flank by class, the round spent moving up, and the commit bug.
-6. **Officers in their band**, with the Formation row.
-7. **The bots**, then the calibration against the single exchange, then §6's decision.
+4. **The battleship:** damage within the battle, holding the orbit at round 3, and the standoff.
+5. **The wing and the reserve, on both sides:** a defender's wing, meeting a flank by class, the round spent moving up, and the commit bug.
+6. **Officers in the line.**
+7. **The bots' choices**, then the single roll's approximations (§6), calibrated against the rounds.
 
 Each phase is pinned to a journal version (43 onward), so a battle fought before it replays as it was fought.
 
 ## Open
 
-- Armour as a discount, or as damage within the battle (§1).
-- Where an `assault` officer must stand (§4).
-- Whether `exchangeOnce` takes on the class jobs (§6).
-- Whether the defender also gets a wing, to counter-flank.
+- Whether the attacker, which has no blind answer, should get one to a defender's wing, or meets it only with its reserve (§2).
