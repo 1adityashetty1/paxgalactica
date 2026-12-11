@@ -5,6 +5,8 @@ import type { HullClass } from '../../../src/domain/hulls.js';
 import { getFaction, type WorldState } from '../../../src/domain/state.js';
 import { countUnits, say } from '../../../src/skin/lexicon.js';
 import {
+  battleSteps,
+  needHeading,
   answerLabel,
   approachLabel,
   BAND_LABEL,
@@ -45,7 +47,7 @@ export function BattleStage({
   if (!view) return null;
 
   const drawingUp = view.need.what === 'opening' || view.need.what === 'parley' || view.need.what === 'approach';
-  const editable = view.need.what === 'opening';
+  const editable = view.need.what === 'opening' || view.need.what === 'parley';
   const site = state.systems.find((s) => s.id === view.siteId);
   const holder = view.holder ? getFaction(state, view.holder) : undefined;
 
@@ -96,6 +98,15 @@ export function BattleStage({
           {view.need.what === 'round' ? ` · round ${view.need.round} of ${view.maxRounds}` : ''}
         </span>
       </div>
+      <div className="bs-steps" aria-label="Where the battle is">
+        {battleSteps(view).map((st, i) => (
+          <span key={st.label} className={`bs-step bs-step-${st.state}`}>
+            {i > 0 && <span className="bs-step-sep">›</span>}
+            {st.label}
+          </span>
+        ))}
+        <span className="bs-stop">{needHeading(view)}</span>
+      </div>
       <div className="bs-field">
         {side('attack')}
         <ApproachMark approach={view.approach} answer={view.answer ? answerLabel(view.answer) : null} />
@@ -114,8 +125,11 @@ export function BattleStage({
       </div>
       {editable && (
         <p className="bs-hint">
-          Click a class of yours to move it to the next band. The wing fights only on a flank.
+          Click a class of yours to move it to the next band, or set each in Formation in the battle panel.
         </p>
+      )}
+      {view.need.what === 'approach' && (
+        <p className="bs-hint">If you attack, you set where each class stands after the parley, before the opening.</p>
       )}
     </div>
   );

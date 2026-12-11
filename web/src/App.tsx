@@ -369,6 +369,23 @@ export function App() {
               onReset={resetPane('stage')}
             />
           )}
+          {/* The orders sit under the battle they command, not in the side
+              column: below 900px that column stacks under the feed, and the
+              battle read as stuck with its question off the screen. */}
+          {inBattle && (
+            <BattlePanel
+              state={view.state}
+              view={view.combat}
+              ending={game.endings[0] ?? null}
+              endingsLeft={game.endings.length}
+              deployment={deployment}
+              busy={busy}
+              onOrder={(order) => void game.battle(order)}
+              onResetDeployment={() => setDeployment({})}
+              onMove={(hull, to) => setDeployment((d) => moveClass(d, hull, to, defaultPosition))}
+              onDismiss={game.dismissEnding}
+            />
+          )}
           <div className="feed" ref={feedRef}>
             {game.messages.map((m) => (
               <div key={m.id}>
@@ -482,19 +499,6 @@ export function App() {
           onReset={resetPane('side')}
         />
         <div className="right" ref={rightRef}>
-          {inBattle && (
-            <BattlePanel
-              state={view.state}
-              view={view.combat}
-              ending={game.endings[0] ?? null}
-              endingsLeft={game.endings.length}
-              deployment={deployment}
-              busy={busy}
-              onOrder={(order) => void game.battle(order)}
-              onResetDeployment={() => setDeployment({})}
-              onDismiss={game.dismissEnding}
-            />
-          )}
           {!inBattle && activeChannel && (
             <ChannelPanel
               view={view}

@@ -1,12 +1,18 @@
 import { useState } from 'react';
 import type { BattleOrderRequest } from '../../../src/api/contract.js';
-import type { Deployment, Focus, Posture } from '../../../src/domain/battle-rounds.js';
+import { defaultPosition, type Deployment, type Focus, type Position, type Posture } from '../../../src/domain/battle-rounds.js';
+import type { HullClass } from '../../../src/domain/hulls.js';
+import { countUnits } from '../../../src/skin/lexicon.js';
 import type { BattleReport, BattleRound, EngagementView } from '../../../src/domain/battle.js';
 import { getFaction, type WorldState } from '../../../src/domain/state.js';
 import { say } from '../../../src/skin/lexicon.js';
 import {
   answerChoices,
   approachChoices,
+  BAND_LABEL,
+  bandMeaning,
+  bandsOf,
+  formationRows,
   endingOf,
   focusChoices,
   needHeading,
@@ -34,6 +40,7 @@ export function BattlePanel({
   busy,
   onOrder,
   onResetDeployment,
+  onMove,
   onDismiss,
 }: {
   state: WorldState;
@@ -44,6 +51,7 @@ export function BattlePanel({
   busy: string | null;
   onOrder: (order: BattleOrderRequest) => void;
   onResetDeployment: () => void;
+  onMove: (hull: HullClass, to: Position) => void;
   onDismiss: () => void;
 }) {
   if (ending) {
@@ -74,6 +82,7 @@ export function BattlePanel({
       busy={busy}
       onOrder={onOrder}
       onResetDeployment={onResetDeployment}
+      onMove={onMove}
     />
   );
 }
@@ -85,6 +94,7 @@ function Orders({
   busy,
   onOrder,
   onResetDeployment,
+  onMove,
 }: {
   state: WorldState;
   view: EngagementView;
@@ -92,6 +102,7 @@ function Orders({
   busy: string | null;
   onOrder: (order: BattleOrderRequest) => void;
   onResetDeployment: () => void;
+  onMove: (hull: HullClass, to: Position) => void;
 }) {
   const [posture, setPosture] = useState<Posture>('steady');
   const [focus, setFocus] = useState<Focus>('line');
@@ -134,7 +145,13 @@ function Orders({
       )}
 
       {view.need.what === 'parley' && <Parley state={state} view={view} disabled={waiting} onOrder={onOrder} />}
+      {view.need.what === 'parley' && (
+        <Formation state={state} view={view} deployment={deployment} onMove={onMove} onReset={onResetDeployment} />
+      )}
 
+      {view.need.what === 'opening' && (
+        <Formation state={state} view={view} deployment={deployment} onMove={onMove} onReset={onResetDeployment} />
+      )}
       {view.need.what === 'opening' && (
         <div className="bp-choices">
           {(view.side === 'attack' ? approachChoices() : answerChoices()).map((c) => (
@@ -152,14 +169,7 @@ function Orders({
           <p className="muted bp-note">
             {view.side === 'attack'
               ? 'They choose how to meet you without seeing your choice.'
-              : 'They have chosen how to come in; you will see it once you answer.'}{' '}
-            {Object.keys(deployment).length > 0 ? (
-              <button type="button" className="link" onClick={onResetDeployment}>
-                Put every class back where it usually stands
-              </button>
-            ) : (
-              'Every class stands where it usually does; move one on the stage.'
-            )}
+              : 'They have chosen how to come in; you will see it once you answer.'}
           </p>
         </div>
       )}
@@ -256,6 +266,75 @@ function Parley({
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Where each of the player's classes stands, set by a chip per band, with what
+ * each band does written out: the stage's click-to-cycle is quick, this is
+ * where the choice is explained. Shown from the parley; sent with the opening.
+ */
+function Formation({
+  state,
+  view,
+  deployment,
+  onMove,
+  onReset,
+}: {
+  state: WorldState;
+  view: EngagementView;
+  deployment: Deployment;
+  onMove: (hull: HullClass, to: Position) => void;
+  onReset: () => void;
+}) {
+  const rows = formationRows(view, state.playerFactionId, deployment, defaultPosition);
+  const bands = bandsOf(view.side);
+  if (rows.length === 0) return null;
+  return (
+    <div className="bp-formation">
+      <span className="bp-pick-label">Formation</span>
+      <p className="muted bp-note">
+        {view.need.what === 'opening'
+          ? 'Where each class stands is sent with your opening.'
+          : 'Set it now or at the opening; it is sent with your opening.'}{' '}
+        You can also click a class on the stage to move it along.
+      </p>
+      {rows.map((r) => (
+        <div key={r.unit} className="bp-formation-row">
+          <span className="bp-formation-class">{countUnits(r.unit, r.count)}</span>
+          <div className="bp-pick-row">
+            {bands.map((b) => (
+              <button
+                key={b}
+                type="button"
+                className={b === r.at ? 'chip on' : 'chip'}
+                title={bandMeaning(b)}
+                onClick={() => onMove(r.unit, b)}
+              >
+                {BAND_LABEL[b]}
+                {b === r.usual ? '*' : ''}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <dl className="bp-bands">
+        {bands.map((b) => (
+          <div key={b}>
+            <dt>{BAND_LABEL[b]}</dt>
+            <dd>{bandMeaning(b)}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="muted bp-note">
+        * where the class usually stands.{' '}
+        {Object.keys(deployment).length > 0 && (
+          <button type="button" className="link" onClick={onReset}>
+            Put every class back
+          </button>
+        )}
+      </p>
     </div>
   );
 }

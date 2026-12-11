@@ -55,6 +55,37 @@ export function positionsOf(c: EngagementContingent, deployment: Deployment | un
   return c.positions ?? deploy(c.stack, deployment, wing);
 }
 
+/** One of the player's classes in the formation: how many, where it stands, and where it usually would. */
+export interface FormationRow {
+  unit: HullClass;
+  count: number;
+  at: Position;
+  usual: Position;
+}
+
+/**
+ * The player's own classes as the deployment places them, for the Formation
+ * section. A class stands wholly in one band, so a row is one choice.
+ */
+export function formationRows(
+  view: EngagementView,
+  playerFactionId: string,
+  deployment: Deployment,
+  usual: (hull: HullClass) => Position,
+): FormationRow[] {
+  const mine = view.side === 'attack' ? view.attackers : view.defenders;
+  const stack: Partial<Record<HullClass, number>> = {};
+  for (const c of mine) {
+    if (c.factionId !== playerFactionId) continue;
+    for (const [hull, n] of Object.entries(c.stack) as [HullClass, number][]) stack[hull] = (stack[hull] ?? 0) + n;
+  }
+  const bands = bandsOf(view.side);
+  return HULL_CLASSES.filter((hull) => (stack[hull] ?? 0) > 0).map((hull) => {
+    const chosen = deployment[hull] ?? usual(hull);
+    return { unit: hull, count: stack[hull]!, at: bands.includes(chosen) ? chosen : usual(hull), usual: usual(hull) };
+  });
+}
+
 /** The next band a class moves to when clicked: round the side's bands in order. */
 export function nextBand(current: Position, side: 'attack' | 'defend'): Position {
   const bands = bandsOf(side);
@@ -280,9 +311,24 @@ export function unseenEndings(settled: readonly BattleReport[], seen: ReadonlySe
 /** What the screen is asking for, as a heading. */
 export function needHeading(view: EngagementView): string {
   const { what, round } = view.need;
-  if (what === 'approach') return 'On arrival';
-  if (what === 'parley') return 'Before first blood';
-  if (what === 'opening') return view.side === 'attack' ? 'Choose your approach' : 'Choose how to meet them';
+  if (what === 'approach') return 'Attack or stand off?';
+  if (what === 'parley') return 'Parley: they speak before first blood';
+  if (what === 'opening') return view.side === 'attack' ? 'Formation and approach' : 'Formation, and how to meet them';
   if (what === 'round') return `Round ${round} of ${view.maxRounds}`;
-  return say`The {presence} is yours`;
+  return say`The {presence} is yours: take the {node} or hold over it?`;
+}
+
+/** The stops a battle can make, in order, for the stage's step line. A stop a battle has no need of is passed over. */
+export const BATTLE_STEPS: { what: EngagementView['need']['what']; label: string }[] = [
+  { what: 'approach', label: 'Arrival' },
+  { what: 'parley', label: 'Parley' },
+  { what: 'opening', label: 'Formation & opening' },
+  { what: 'round', label: 'Rounds' },
+  { what: 'ground', label: 'Ground' },
+];
+
+/** Where each step stands against the stop the battle is at. */
+export function battleSteps(view: EngagementView): { label: string; state: 'done' | 'now' | 'later' }[] {
+  const at = BATTLE_STEPS.findIndex((s) => s.what === view.need.what);
+  return BATTLE_STEPS.map((s, i) => ({ label: s.label, state: i < at ? 'done' : i === at ? 'now' : 'later' }));
 }

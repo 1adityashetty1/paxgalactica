@@ -6,6 +6,7 @@ import {
   answerChoices,
   bandsOf,
   endingOf,
+  formationRows,
   moveClass,
   nextBand,
   oddsFor,
@@ -87,5 +88,33 @@ describe('the battle screen', () => {
     const b = report({ id: 'b:1' });
     expect(unseenEndings([a, b], new Set()).map((r) => r.id)).toEqual(['a:1']);
     expect(unseenEndings([a], new Set(['a:1']))).toEqual([]);
+  });
+});
+
+describe('the formation section', () => {
+  const v = view({
+    attackers: [
+      { factionId: 'drajk', factionName: 'Drajk', stack: { battleship: 6, escort: 4, lifter: 2 } },
+      { factionId: 'ojjul', factionName: 'Ojjul', stack: { battleship: 9 } },
+    ],
+  });
+
+  it('lists the player\'s own classes where they usually stand, and not an ally\'s', () => {
+    const rows = formationRows(v, 'drajk', {}, defaultPosition);
+    expect(rows.map((r) => [r.unit, r.count, r.at, r.usual])).toEqual([
+      ['escort', 4, 'van', 'van'],
+      ['lifter', 2, 'reserve', 'reserve'],
+      ['battleship', 6, 'line', 'line'],
+    ].sort((a, b) => rows.findIndex((r) => r.unit === a[0]) - rows.findIndex((r) => r.unit === b[0])));
+  });
+
+  it('shows a class where the deployment moved it', () => {
+    const rows = formationRows(v, 'drajk', { battleship: 'wing' }, defaultPosition);
+    expect(rows.find((r) => r.unit === 'battleship')).toMatchObject({ at: 'wing', usual: 'line' });
+  });
+
+  it('never puts a defender on a wing it does not have', () => {
+    const d = view({ side: 'defend', defenders: [{ factionId: 'vigil', factionName: 'Vigil', stack: { battleship: 3 } }] });
+    expect(formationRows(d, 'vigil', { battleship: 'wing' }, defaultPosition)[0]).toMatchObject({ at: 'line' });
   });
 });
