@@ -2111,16 +2111,18 @@ export const OP_PATHS: Record<Op['op'], readonly OpPath[]> = {
 };
 
 /** Standard envelope for every model call that produces state change. */
+// Ops before the story, so the story is written about what was decided
+// rather than the ops fitted to a story already told (bughunt 2026-12-10).
+// The schema is inlined into the prompt in this key order.
 export const ModelTurnOutputSchema = z.object({
-  narrative: z.string().min(1),
   // Nothing to emit is an answer, not an omission.
   ops: z.array(ModelOpSchema).default([]),
+  narrative: z.string().min(1),
 });
 export type ModelTurnOutput = z.infer<typeof ModelTurnOutputSchema>;
 
 /** What `/endtalk` extraction returns: the ordinary vocabulary plus treaties. */
 export const ExtractionOutputSchema = z.object({
-  narrative: z.string().min(1),
   /**
    * Which recorded concessions the two powers actually agreed, each as
    * `by:kind`. The engine builds every transfer they name — a payment, a thing
@@ -2156,6 +2158,8 @@ export const ExtractionOutputSchema = z.object({
     .default({ assets: [], pays: 0, cedes: [], lifts: [], obligations: [] }),
   // "Nothing was agreed" is the commonest honest outcome of a conversation.
   ops: z.array(ExtractionOpSchema).default([]),
+  // Last, so the record is written about the terms decided above it.
+  narrative: z.string().min(1),
 });
 export type ExtractionOutput = z.infer<typeof ExtractionOutputSchema>;
 
@@ -2885,6 +2889,8 @@ export function cappedProse(max: number) {
 
 export const ReactionSchema = z.object({
   factionId: z.string().min(1),
+  // A power that chooses to wait sends nothing, and that is an answer.
+  ops: z.array(ModelOpSchema).default([]),
   /**
    * 1-3 sentences, and the cap is there because it was not being kept to.
    * Measured across a ten-turn campaign: a 546-character median against a
@@ -2892,8 +2898,6 @@ export const ReactionSchema = z.object({
    * of these are generated a turn, so the overrun is paid three times.
    */
   narrative: cappedProse(420),
-  // A power that chooses to wait sends nothing, and that is an answer.
-  ops: z.array(ModelOpSchema).default([]),
   /**
    * This power wants to talk, and what about.
    *

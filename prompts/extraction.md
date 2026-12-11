@@ -403,13 +403,15 @@ them sail.
 
 ## Output
 
-- `narrative` — 1–3 sentences summarising what the channel produced, written
-  as a record rather than a scene. If nothing was agreed, say so plainly.
 - `accepted` — every recorded term agreed, as `by:kind`; empty when nothing was.
 - `ops` — the terms the record has no field for, or an empty list.
 - `leaderGives` — `{ assets, pays, cedes, lifts, obligations }`: the
   leader's own side of an agreed deal that the record does not show; empty
   when there is none.
+- `narrative` — 1–3 sentences summarising what the fields above record, written
+  as a record rather than a scene. If nothing was agreed, say so plainly.
+  Written last; name no term, world or price that is not in them or in the
+  transcript.
 
 Be conservative. A campaign where every pleasant conversation silently becomes
 a treaty is a campaign where diplomacy means nothing.

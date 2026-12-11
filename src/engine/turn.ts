@@ -1,3 +1,4 @@
+import { namesOutsideAct } from '../domain/act-facts.js';
 import { z } from 'zod';
 import type { CheckResult } from '../domain/checks.js';
 import { boundPayloadsToOutcome, routeCovertAction } from '../domain/development.js';
@@ -651,6 +652,8 @@ async function reconcileStory(
   rejections: readonly unknown[],
   /** Orders that existed before this act, so the ones it began can be timed. */
   ordersBefore?: ReadonlySet<string>,
+  /** The words that asked for the act, so a name it uses can be checked against what it touched. */
+  asked?: string,
 ): Promise<{ narrative: string; costUsd: number; reconciled: boolean }> {
   // The story is written before the engine knows when anything lands. A
   // two-jump reinforcement "already in orbit", a ceiling that "rises" three
@@ -659,11 +662,22 @@ async function reconcileStory(
   // handed the timing and checks the tense.
   const timing = ordersBefore ? timingOf(campaign, ordersBefore) : [];
   const holders = holdersOf(campaign, draft);
-  if (!draft.trim() || (!storyDiverged(notes, rejections) && timing.length === 0 && holders.length === 0)) {
+  // A world or a person the story names that the act does not reach: a route
+  // told through a world it never crosses, an officer put where they are not
+  // (bughunt 2026-12-10). Code looks the names up; the rewrite keeps the voice.
+  const names = asked === undefined ? [] : namesOutsideAct(campaign.state, draft, campaign.opsStagedSince(from), asked);
+  if (!draft.trim() || (!storyDiverged(notes, rejections) && timing.length === 0 && holders.length === 0 && names.length === 0)) {
     return { narrative: draft, costUsd: 0, reconciled: false };
   }
-  const landed = [describeLanded(campaign.opsStagedSince(from)), ...timing, ...holders].filter(Boolean).join('\n');
-  const out = await reconcileNarrative(draft, landed, notes).catch(() => null);
+  const landed = [describeLanded(campaign.opsStagedSince(from)), ...timing, ...holders, ...names].filter(Boolean).join('\n');
+  const rewritten = await reconcileNarrative(draft, landed, notes).catch(() => null);
+  // A rewrite that still names what it was told has no part in the act is no
+  // better than the draft, and is held to that the way numbers are.
+  const stillNamed =
+    rewritten?.narrative && asked !== undefined
+      ? namesOutsideAct(campaign.state, rewritten.narrative, campaign.opsStagedSince(from), asked).some((l) => names.includes(l))
+      : false;
+  const out = stillNamed ? { narrative: null, costUsd: rewritten?.costUsd ?? 0 } : rewritten;
   if (!out?.narrative) {
     const base = draftWithCorrection(draft, notes, rejections as { message?: string }[]);
     // What did not happen yet, as well as whose a world is: a fleet three
@@ -1211,6 +1225,7 @@ export async function submitAction(campaign: Campaign, action: string): Promise<
     [...resolution.notes, ...staged.notes],
     staged.rejections,
     ordersBefore,
+    action,
   );
 
   return {
@@ -2602,7 +2617,15 @@ export async function closeChannel(
   }
 
   // The accord's story, rewritten to what landed when the two differ (§5).
-  const story = await reconcileStory(campaign, accordAt, extraction.output.narrative, notes, staged.rejections);
+  const story = await reconcileStory(
+    campaign,
+    accordAt,
+    extraction.output.narrative,
+    notes,
+    staged.rejections,
+    undefined,
+    history.map((m) => m.text).join('\n'),
+  );
 
   return {
     narrative: story.narrative,

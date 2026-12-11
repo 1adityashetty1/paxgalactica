@@ -51,6 +51,7 @@ import { ASSET_ARCHETYPES, serializeArchetypes } from '../domain/assets.js';
 import { loadPrompt } from './prompts.js';
 import { paperOf, pressuresOn } from '../domain/pressures.js';
 import { capabilitiesOf } from '../domain/capabilities.js';
+import { moveFacts, reactionFacts } from '../domain/act-facts.js';
 import { envoyRefusal, regardRecorded } from '../domain/regard.js';
 import { ACT_WORDS } from '../domain/acts.js';
 import { lineCrossable } from '../domain/line-reach.js';
@@ -1314,6 +1315,13 @@ export async function resolveAction(
             'method itself, and groundwork costs the action alone.',
             '',
           ]),
+      // What the engine already knows about this act, so the story need not
+      // guess: the route a move takes and when it arrives, and who stands
+      // where it is going. Facts, not instructions (bughunt 2026-12-10).
+      ...(() => {
+        const facts = moveFacts(state, state.playerFactionId, priced.appraisal.moves ?? []);
+        return facts.length > 0 ? ['### Facts of this act (settled)', '', ...facts, ''] : [];
+      })(),
       // What the ruling left out is not this order's to do. The player is told
       // "not done in this order", and resolution wrote the second move anyway
       // and it landed (bughunt 2026-10-28).
@@ -1654,6 +1662,10 @@ async function reactAs(
     '',
     perFaction,
     '',
+    ...(() => {
+      const facts = reactionFacts(state, factionId);
+      return facts.length > 0 ? ['**Facts of your position (settled):**', ...facts, ''] : [];
+    })(),
     '**Your standing orders this turn** — what your doctrine would do if you said nothing:',
     standing ?? 'Nothing: your doctrine has no move to make this turn.',
     '',

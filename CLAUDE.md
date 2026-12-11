@@ -4439,6 +4439,34 @@ sink the terms. Narrated `adjust_disposition` left the extraction schema and is
 refused from an accord; `OP_PATHS` keeps its accord column only so older
 accords replay, as `spawn_event`'s does.
 
+**§9. A story is given the facts, written after its ops, and checked for
+names** (`src/domain/act-facts.ts`, bughunt 2026-12-10). Most of what the
+playtests found wrong in a story was a fact the model did not have, not a rule
+it broke: a route through worlds the move never crossed, guns firing a turn
+before the ships arrived, a power saying its ships had left an orbit they
+still held. Three changes, none of them a new instruction:
+
+- **Facts before the story.** Resolution is handed `moveFacts` for each move
+  its ruling sends: the route, the turn it arrives (or that it lands at once),
+  and who stands where it is going. A reaction is handed `reactionFacts`:
+  every movement under way at a world it holds or stands over, when it
+  arrives, that nothing has been fought yet, and what it has there now.
+- **Ops before the story.** `ModelTurnOutputSchema` and `ReactionSchema` put
+  `ops` before `narrative`, and `ExtractionOutputSchema` puts the narrative
+  last; the prompts say the same. The schema is inlined in this key order, so
+  the story is written about what was decided.
+- **Names are checked, as numbers are.** `namesOutsideAct` reads the story's
+  worlds and people against the ops that landed and the words that asked for
+  the act (the declaration, or the transcript). A route told through a world
+  it does not cross, a world the act does not touch or border, or a person it
+  does not reach becomes a `NAMED` line for the reconcile pass, which keeps the
+  story and corrects the name; a rewrite that still names it is refused. A
+  family is read against someone active first, then against the Lists and the
+  prisoners, and a stock family nobody in the campaign carries is a person the
+  story made up. A family that is also a place or a power's name is skipped.
+
+All three are prompts and engine-side checks, so nothing replays differently.
+
 Measured after every step: every save replays byte-identically and the four
 harness boards stay 5/5/6/5/4 (5/6/6/5/3 at 100 turns without events).
 
