@@ -104,7 +104,7 @@ import { routeEarnings, routeLegs, tradeRoutes } from './trade.js';
 import { STAT_NAMES, statModifier } from './checks.js';
 import { ACT_WORDS, linesCrossed, type Act } from './acts.js';
 import { count, possessive } from './words.js';
-import { assetKindWord, forceWord, say } from '../skin/lexicon.js';
+import { amount, assetKindWord, forceWord, say } from '../skin/lexicon.js';
 
 /**
  * Doctrine initiative: what a power would reach for, on this board, unprompted.
@@ -2798,7 +2798,7 @@ export function brokeredAccords(state: WorldState): Accord[] {
             text:
               payer === null
                 ? `${name(a)} and ${name(b)}, ${quiet} turns without a battle between them, agree a ceasefire.`
-                : `${name(payer)}, unable to carry its wars, sues ${name(payee!)} for peace${indemnity > 0 ? say` and pays ${indemnity} {money_units} for it` : ''}.`,
+                : `${name(payer)}, unable to carry its wars, sues ${name(payee!)} for peace${indemnity > 0 ? ` and pays ${amount('money', indemnity)} for it` : ''}.`,
           },
         ],
       });

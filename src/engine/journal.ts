@@ -5,6 +5,7 @@ import { WorldStateSchema, type WorldState } from '../domain/state.js';
 import { createSeedState } from '../seed/scenario.js';
 import { RimEventKindSchema, type RimEventKind } from '../domain/events.js';
 import { primeRimSandbox } from '../domain/pulse.js';
+import { SideChoicesSchema } from '../domain/battle-rounds.js';
 
 /**
  * The ops journal. Everything that ever changed the world is recorded here as
@@ -17,7 +18,7 @@ import { primeRimSandbox } from '../domain/pulse.js';
  */
 
 /** Bumped when a change would otherwise make an older journal replay differently. */
-export const JOURNAL_VERSION = 39;
+export const JOURNAL_VERSION = 43;
 
 export const JournalEntrySchema = z.discriminatedUnion('kind', [
   z.object({
@@ -78,6 +79,12 @@ export const JournalEntrySchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('tick'),
+    /**
+     * The player's choices in the battles this tick fought in rounds, by
+     * battle id (`<system>:<turn>`). Absent when there were none: every other
+     * side's choices are its doctrine's, which replay derives again.
+     */
+    battles: z.record(z.string(), SideChoicesSchema).optional(),
   }),
 ]);
 export type JournalEntry = z.infer<typeof JournalEntrySchema>;
@@ -128,6 +135,10 @@ export const JournalVersionSchema = z.union([
   z.literal(37),
   z.literal(38),
   z.literal(39),
+  z.literal(40),
+  z.literal(41),
+  z.literal(42),
+  z.literal(43),
 ]);
 
 export const JournalSchema = z.object({
@@ -440,6 +451,9 @@ export function replay(
     // A fleet sent to stand guard in another power's orbit, without its basing
     // rights and not at war, sailed in and was fought as an attack.
     guardNeedsBasing: parsed.version >= 32,
+    // A player's move over a peaceful power's world was refused, or fought,
+    // on what the order said; it now sails and is asked on arrival.
+    playerChoosesOnArrival: parsed.version >= 41,
     // A letter of marque could have its raider pay the paymaster a stipend.
     marqueStipendToRaider: parsed.version >= 34,
     // A force written smaller than a fleet sailed the whole fleet, and one
@@ -486,6 +500,16 @@ export function replay(
       // A fleet with no lift arriving over empty ground nobody holds fought
       // nobody and was reported as a battle, counted toward its officer's record.
       stationAlone: parsed.version >= 32,
+      // Every battle was one exchange on one roll, the player's included.
+      roundedBattles: parsed.version >= 40,
+      // The player's fleet over a peaceful power's world attacked or not as
+      // the order read; and a line against conquest was read at declaration.
+      approachStop: parsed.version >= 41,
+      // A salvo fired at an empty orbit was reported as a strike.
+      strikeNeedsTarget: parsed.version >= 42,
+      // In a battle fought in rounds, the boats fired before the fleets
+      // closed, and again in a standoff's range round.
+      strikeWhenEngaged: parsed.version >= 43,
     },
   };
 
@@ -525,7 +549,7 @@ export function replay(
       state = res.state;
       rejectionCount += res.rejections.length;
     } else if (entry.kind === 'tick') {
-      const ticked = tickTurn(state, legacy);
+      const ticked = tickTurn(state, legacy, { choices: entry.battles });
       state = ticked.state;
       observe?.(state, entry, ticked.report);
       continue;

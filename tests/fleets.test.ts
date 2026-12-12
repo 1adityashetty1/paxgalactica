@@ -19,7 +19,7 @@ const apply = (s: WorldState, ops: OpInput[], path: 'declared' | 'organise' = 'd
   expect(out.rejections).toEqual([]);
   return out;
 };
-const calm = { randomEvents: false };
+const calm = { randomEvents: false, battleRules: { roundedBattles: false } };
 const until = (s: WorldState, done: (s: WorldState) => boolean): WorldState => {
   for (let i = 0; i < 6 && !done(s); i++) s = tickTurn(s, calm).state;
   return s;
@@ -573,9 +573,10 @@ describe('standing guard over a world', () => {
       'declared',
     );
 
-  it('lands the lift, and is an invasion, by default', () => {
+  it('lands the lift by default, and the player’s order is not read as an invasion until it arrives', () => {
     const out = send();
-    expect(out.acts.some((a) => a.kind === 'invasion_launched')).toBe(true);
+    expect(out.state.pendingOrders.at(-1)!.holdLanding).toBeUndefined();
+    expect(out.acts.some((a) => a.kind === 'invasion_launched')).toBe(false);
   });
 
   it('takes station with the lift aboard when sent without landing, and is no invasion', () => {
@@ -598,18 +599,24 @@ describe('standing guard over a world', () => {
     expect(s.eventLog.some((e) => /takes station over Var Hollow, and lands nobody/.test(e.text))).toBe(true);
   });
 
-  it('is not refused by the Combine as a war of conquest', async () => {
+  it('is not refused by the Combine as a war of conquest; its line keeps the troops aboard on arrival', async () => {
     const { linesCrossed } = await import('../src/domain/acts.js');
     const s = createSeedState('ojjul');
     expect(linesCrossed(s.factions, send(false).acts, ['ojjul'])).toEqual([]);
-    expect(linesCrossed(s.factions, send().acts, ['ojjul']).length).toBeGreaterThan(0);
+    expect(linesCrossed(s.factions, send().acts, ['ojjul'])).toEqual([]);
+    const after = until(send().state, (x) => !x.pendingOrders.some((o) => o.targetId === 'sek-5'));
+    expect(sys(after, 'sek-5').controllerFactionId).toBeNull();
+    expect(after.eventLog.some((e) => /keeps its troops aboard over Var Hollow/.test(e.text))).toBe(true);
   });
 });
 
 describe('landing as an action of its own', () => {
   it('puts a stationed fleet\'s troops down from the orbit it holds', () => {
+    // The Combine's line against conquest would keep them aboard; this is about the landing.
+    const seed = createSeedState('ojjul');
+    seed.factions.find((f) => f.id === 'ojjul')!.lineActs = [];
     let s = applyOps(
-      createSeedState('ojjul'),
+      seed,
       [{ op: 'move', factionId: 'ojjul', fleet: '3rd', targetId: 'sek-5', land: false }],
       'model', 'ojjul', true, {}, 'declared',
     ).state;
@@ -617,7 +624,6 @@ describe('landing as an action of its own', () => {
     expect(sys(s, 'sek-5').controllerFactionId).toBeNull();
     const land = applyOps(s, [{ op: 'move', factionId: 'ojjul', fleet: '3rd', targetId: 'sek-5' }], 'model', 'ojjul', true, {}, 'declared');
     expect(land.rejections).toEqual([]);
-    expect(land.acts.some((a) => a.kind === 'invasion_launched')).toBe(true);
     const order = land.state.pendingOrders.at(-1)!;
     expect(order).toMatchObject({ originId: 'sek-5', targetId: 'sek-5', durationTurns: 1 });
     expect(order.holdLanding).toBeUndefined();
@@ -627,15 +633,29 @@ describe('landing as an action of its own', () => {
 });
 
 describe('bughunt 2026-10-27', () => {
-  it('refuses standing guard in a friendly power\'s orbit without basing rights, rather than fighting there', () => {
+  it('sends standing guard into a friendly power\'s orbit, and it stands off there rather than fighting', () => {
     // Hollow Star is the Confederacy's, and the Combine is on good terms with it.
+    // Since journal version 41 the player's fleet sails and is asked on arrival;
+    // unasked, a fleet sent to stand guard stands off.
     const out = applyOps(
       createSeedState('ojjul'),
       [{ op: 'move', factionId: 'ojjul', originId: 'ilv-1', targetId: 'ilv-7', force: { battleship: 2 }, land: false }],
       'model', 'ojjul', true, {}, 'declared',
     );
+    expect(out.rejections).toEqual([]);
+    const after = until(out.state, (x) => !x.pendingOrders.some((o) => o.targetId === 'ilv-7' && o.factionId === 'ojjul'));
+    expect(sys(after, 'ilv-7').controllerFactionId).toBe('drajk');
+    expect(stackAt(sys(after, 'ilv-7'), 'ojjul').battleship).toBe(2);
+    expect(after.eventLog.some((e) => /stands off over Hollow Star/.test(e.text))).toBe(true);
+  });
+
+  it('still refuses it from an older journal', () => {
+    const out = applyOps(
+      createSeedState('ojjul'),
+      [{ op: 'move', factionId: 'ojjul', originId: 'ilv-1', targetId: 'ilv-7', force: { battleship: 2 }, land: false }],
+      'model', 'ojjul', true, { playerChoosesOnArrival: false }, 'declared',
+    );
     expect(out.rejections[0]?.message).toMatch(/basing rights/);
-    expect(out.state.pendingOrders.some((o) => o.targetId === 'ilv-7' && o.factionId === 'ojjul')).toBe(false);
   });
 
   it('takes station over a militia with no lift aboard, rather than reporting a battle', () => {

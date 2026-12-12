@@ -17,6 +17,7 @@ import {
   StreamLineSchema,
   TurnOutcomeSchema,
   type ActionOutcomeResponse,
+  type BattleOrderRequest,
   type AdvisorOutcomeResponse,
   type CampaignView,
   type RequestEnvelope,
@@ -407,7 +408,11 @@ export const api = {
   advisor: (question?: string): Promise<AdvisorOutcomeResponse> =>
     call(ROUTES.advisor, AdvisorOutcomeSchema, question ? { question } : {}),
 
-  endTurn: (): Promise<TurnOutcomeResponse> => call(ROUTES.endturn, TurnOutcomeSchema),
+  /** End the turn; with `fight`, stop at each battle the player commands for the battle screen. */
+  endTurn: (fight = false): Promise<TurnOutcomeResponse> => call(ROUTES.endturn, TurnOutcomeSchema, { fight }),
+
+  /** One choice in the battle the turn stopped at; answers with the next stop or the landed turn. */
+  battle: (order: BattleOrderRequest): Promise<TurnOutcomeResponse> => call(ROUTES.battle, TurnOutcomeSchema, order),
 
   cheat: (cheat: Cheat) => call(ROUTES.cheat, CheatResultSchema, cheat),
 

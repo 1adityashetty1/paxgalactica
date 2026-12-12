@@ -47,6 +47,7 @@ strictly more setup to solve a problem Node already solves.
 | `pnpm perf [turns]` | where a long campaign's time goes — turn loop, save, payload size |
 | `pnpm trace <campaign> [other]` | where a played campaign's MODEL time went — per call kind and phase, from `saves/<name>.trace.jsonl`; two names compare runs; `--perfetto` draws a waterfall |
 | `pnpm fleetlab [atk] [def]` | which fleet composition wins, at equal credits |
+| `pnpm fleetlab --rounds` | the battle in rounds: does each class win its fight, does the opening matter, does a reserve pay, and does the single roll agree |
 | `pnpm doctor` | full setup check — runtime, deps, binary, auth, port |
 | `pnpm app:macos` | build `dist-app/Pax Galactica.app`: the packed game, the official Node runtime and the Claude binary in one Mac app that starts the server and opens the browser, and stops it on Quit. Saves go to `~/.paxgalactica/saves`, the log to `~/Library/Logs/Pax Galactica.log`. The icon is drawn by `scripts/draw-app-icon.mjs` from the game's own sprites |
 | `node scripts/bughunt-scan.mjs <campaign>` | the mechanical half of a bug hunt: replays a played campaign and lists raw ids, bad plurals, spliced sentences, rejections by code, double payments, drift charged on an act, failed model calls — each with its turn and evidence |
@@ -4396,7 +4397,11 @@ names one `bonus` off a closed menu — `cost_avoided` (a quarter of what the
 declaration spent comes back), `tempo` (an order it started finishes a step
 sooner), `goodwill` (the power it most touched warms by a partial sway),
 `windfall` (one more of the ruled prize) — and the engine applies it, where
-resolution used to write any op as its flourish.
+resolution used to write any op as its flourish. A voyage is the ruling's too: an
+overt part names where it `moves` (from, to, the force by name), and `movesAsRuled`
+writes the `move` when resolution left it out, since a failed roll sends the
+order out badly and never cancels it — a failed move home was once narrated
+as "the move never executes" and written as nothing (bughunt 2026-12-08).
 
 **§5. Narrate what landed.** When a declaration's or an accord's ops were
 rejected, left out, trimmed or corrected (`storyDiverged`, read off the notes
@@ -4434,6 +4439,34 @@ left out with a note rather than rejected, so a warmth written twice does not
 sink the terms. Narrated `adjust_disposition` left the extraction schema and is
 refused from an accord; `OP_PATHS` keeps its accord column only so older
 accords replay, as `spawn_event`'s does.
+
+**§9. A story is given the facts, written after its ops, and checked for
+names** (`src/domain/act-facts.ts`, bughunt 2026-12-10). Most of what the
+playtests found wrong in a story was a fact the model did not have, not a rule
+it broke: a route through worlds the move never crossed, guns firing a turn
+before the ships arrived, a power saying its ships had left an orbit they
+still held. Three changes, none of them a new instruction:
+
+- **Facts before the story.** Resolution is handed `moveFacts` for each move
+  its ruling sends: the route, the turn it arrives (or that it lands at once),
+  and who stands where it is going. A reaction is handed `reactionFacts`:
+  every movement under way at a world it holds or stands over, when it
+  arrives, that nothing has been fought yet, and what it has there now.
+- **Ops before the story.** `ModelTurnOutputSchema` and `ReactionSchema` put
+  `ops` before `narrative`, and `ExtractionOutputSchema` puts the narrative
+  last; the prompts say the same. The schema is inlined in this key order, so
+  the story is written about what was decided.
+- **Names are checked, as numbers are.** `namesOutsideAct` reads the story's
+  worlds and people against the ops that landed and the words that asked for
+  the act (the declaration, or the transcript). A route told through a world
+  it does not cross, a world the act does not touch or border, or a person it
+  does not reach becomes a `NAMED` line for the reconcile pass, which keeps the
+  story and corrects the name; a rewrite that still names it is refused. A
+  family is read against someone active first, then against the Lists and the
+  prisoners, and a stock family nobody in the campaign carries is a person the
+  story made up. A family that is also a place or a power's name is skipped.
+
+All three are prompts and engine-side checks, so nothing replays differently.
 
 Measured after every step: every save replays byte-identically and the four
 harness boards stay 5/5/6/5/4 (5/6/6/5/3 at 100 turns without events).
@@ -5909,8 +5942,9 @@ the dressed line reaches the briefing and the feed card on the next state push.
 Measured: 2.1s and $0.0016 a call, on the turns that have an event.
 
 **No number the plain line lacks.** `flavourKeepsTheFacts` refuses a line with a
-number — in digits or spelled out, "sixty-three" read as 63 — that the plain
-line does not contain, and the plain line stands. A number is the likeliest
+number — in digits, spelled out or as an ordinal, "sixty-three" read as 63
+and "the ninth" as 9 — that the plain line does not contain, and the plain
+line stands. A number is the likeliest
 invented fact and the likeliest believed; anything subtler is the prompt's job,
 and the plain line is always printed beneath the flavour, so a line that slips
 through is colour beside the fact rather than instead of it.
@@ -6503,7 +6537,10 @@ instead, and the arbiter, resolution and counsellor prompts know the
 difference. **Standing guard is peaceful, so another power's orbit needs its basing rights**
 (journal version 32, `guardNeedsBasing`): sent without landing over a world a
 power holds that you are not at war with, a fleet is refused, and the order
-spends no action; at war it is an attack in orbit that lands nobody. And a
+spends no action; at war it is an attack in orbit that lands nobody. The
+player's own declared moves are no longer refused this way from journal
+version 41: they sail and are asked on arrival (see *"A fleet is asked whether
+it attacks"*). And a
 fleet with no lift arriving over a militia nobody else orbits takes station
 rather than being reported as a battle (`stationAlone`). **Landing is an action of its own**: the Fleets tab's
 and Command tab's move buttons draft a move *without landing* for a fleet
@@ -7412,6 +7449,137 @@ That is what stops conquest being permanently cheap.
 
 All of it is deterministic — one seeded d20 per battle — so campaigns replay
 exactly.
+
+### The player's battles are fought in rounds
+
+`docs/design-2026-12-07-combat.md`, journal version 40. A battle the player
+is in is fought in up to `MAX_ROUNDS` (3) rounds in orbit (`battle-rounds.ts`),
+each on its own roll. Every other battle keeps the single exchange above, and so do
+the balance harness and `pnpm fleetlab`, where every power is a bot. Sides,
+pacts, the salvo, the landing, officers and the report are one code path;
+only the orbital step differs.
+
+- **Positions.** Each class stands in the van, the line, a flanking wing or the
+  reserve. Classes are placed by what they do, read off their spec rather than
+  their name: the screen in the van, the armed in the line, the rest held back.
+- **Opening.** The attacker comes direct, round the flank or at standoff. The
+  defender answers blind, and each answer beats one approach (`COUNTER_EDGE`).
+- **Each round.** Press or pull back, aim at the line, the heaviest hulls or the
+  transports, commit the reserve, or withdraw. An uncommitted reserve escapes a
+  withdrawal whole, and a crusader cannot withdraw.
+- **A salvo the round the boats are engaged** (journal version 43,
+  `BattleRules.strikeWhenEngaged`, `docs/design-2026-12-11-classes.md` §1).
+  There is no strike before the fleets close. Each position's boats fire once
+  a battle: the line in round 1, a flanking wing in round 2, a reserve the
+  round it is committed. A salvo goes past whatever is left of the enemy's
+  engaged escorts at that moment (`pastScreenOf`), lands before a side can
+  break off that round, and is the whole of a standoff's range round. A
+  gunnery officer multiplies it.
+- **Then the ground.** Take the world, or hold over it.
+- **Who gives the orders.** The player gives a side its orders when theirs is
+  the largest contingent, their officer leads it, or every other contingent on
+  it is sworn to them. Otherwise `battlePolicy`'s pieces fill in by doctrine,
+  with a seeded mixed opening.
+
+**The tick can stop** (`BattleNeedsOrders`). `beginEndTurn` journals what was
+declared and what the powers did; `finishEndTurn` re-runs the tick from the
+committed world with the choices so far, and stops at the first one missing.
+The session carries the stop (`SessionSnapshot.combat`), `POST /api/battle`
+answers it, and the tick entry records the choices (`battles`), so a fought
+battle replays exactly. `POST /api/endturn` stops only when asked (`fight`).
+
+**Rounds are more decisive than the single roll**, measured by
+`scripts/calibrate-rounds.mjs`, which fights the same battles both ways with
+no choices made. Even fights match: at 10 to 10 battleships the attacker takes
+the world 18% of the time on one roll and 15% in rounds. Clear advantages do
+not: at 15 to 10, 38% on one roll and 100% in rounds. One roll lets a bad die
+keep a beaten defender in orbit, where rounds spread the luck. No setting of
+the fire rate or the round count closes that gap.
+
+### The other side speaks before first blood
+
+Phase 3 of `docs/design-2026-12-07-combat.md`. Before the salvo of a battle
+the player commands, the tick stops at a **parley** (`BattleNeed` `parley`).
+`parleyOffers` decides which of five terms the other side would take — fight;
+they withdraw (if outmatched past their break-off ratio); you withdraw; pay
+them to leave (a price off their tonnage and share of the power, closed for a
+defender by a red line against `tribute_paid`, since buying off an attacker is
+paying to be left alone and paying a defender out of its own orbit is not —
+`paid_for_peace` names the side that takes the money, so it is never the
+payer's line — and charged as a compulsion); surrender the
+world (an outmatched holder of low resolve facing troops half again its
+dug-in garrison). Each closed term carries its reason. The session writes the
+speech (`parley` call kind, flavour tier, told in the third person who
+attacks, who defends and who holds the place, held to `plainParley`'s numbers
+and those the speaker's own voice is written with, the plain line on
+failure), and `POST /api/battle` takes the term. A
+withdrawal costs nothing, a payment is a transfer, and a surrender is a
+cession with the garrison standing.
+
+**Every battle says how it ended** (`BattleReport.end`): `contest` (uncontested,
+terms, either side withdrew or was destroyed, stalemate), `ground` (taken,
+surrendered, thrown back, held, no lift, force spent, or none) and the parley's
+`terms`. The design's §8 has the table of which go together.
+
+### A fleet is asked whether it attacks
+
+Journal version 41 (`BattleRules.approachStop`, `LegacyRules.playerChoosesOnArrival`).
+Whether a player's fleet sent over a world held by a power they are not at war
+with meant to fight was read off the order: its lifters, and whether the words
+said "without landing". The Combine's "strike their line over Vantic, without
+landing, not a conquest" was refused as an invasion, then refused again for
+want of basing rights (bughunt 2026-12-09). Words are too brittle a thing to
+decide an act of war on, so it is asked instead:
+
+- **At declaration** the player's move simply sails. It is not refused for
+  want of basing rights, and records no `invasion_launched` for the lines to
+  read.
+- **On arrival**, before any pact is broken or anything is fired, the tick
+  stops at an **approach** (`BattleNeed` `approach`, `SideChoices.approach`):
+  **attack** — the battle runs, and a pact or truce it breaks is priced as
+  before, said on the screen (`EngagementView.breaks`) — or **stand off**: no
+  battle, and the fleet stays in the orbit, free to sail on. A fleet that
+  stood off is not drawn into a third power's attack the same turn. War, basing
+  rights or the player's own world skip the stop. Unasked (End Turn without
+  fighting), a fleet sent to stand guard stands off and any other attacks.
+- **Where troops would go down**, a line against conquest is read
+  (`conquestLine`): a red line keeps the player's troops aboard, said in the
+  log — on a militia nobody holds as in a battle — and a compulsion lets them
+  land and charges `COMPULSION_BREACH_DISSENT`.
+
+Per contingent, not per side: an ally leading the attack does not decide
+whether the player's own fleet joins it. Bots and reactions keep the rules
+they had.
+
+**The ground stop says when a world taken would rise** (`holdWarning`,
+`holdAfterTaking` in `regard.ts`): what holding it down would need once a
+conquest has set its regard to `CONQUEST_REGARD`, against the fleet over it.
+Threx was stormed with one troop ashore and rose the same tick, unwarned
+(bughunt 2026-12-09). Read-only, so nothing replays differently.
+
+**A salvo needs something to hit** (journal version 42,
+`BattleRules.strikeNeedsTarget`): a side with no hulls in the orbit is not
+fired on, where an empty orbit was reported as a strike with "the defenders
+lose 0".
+
+### The battle screen
+
+Phase 4 of `docs/design-2026-12-07-combat.md`. End Turn asks to fight, and
+the turn stops at each battle the player commands. The screen
+(`screenMode` `combat`) takes the stage and the top of the side panel until
+the battle is settled:
+
+- **`BattleStage`** draws both sides in their bands, the defence with the
+  world behind it. While drawing up, each class of the player's is a button
+  that moves it to the next band.
+- **`BattlePanel`** asks for whatever the stop needs: the parley's terms, the
+  opening, a round's posture, fire, reserve and withdrawal, or take or hold.
+- **`src/ui/battlescreen.ts`** holds all of it as data, and is tested.
+
+**Every ending is shown before the next battle.** A stop carries the player's
+battles already settled that turn (`EngagementView.settled`), and each report
+says which side the player commanded (`BattleReport.commanded`). The client
+shows each once, and the last ones off the landed turn's briefing.
 
 ### Battles are reported, not just narrated
 

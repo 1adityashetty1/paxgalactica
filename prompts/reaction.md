@@ -15,14 +15,14 @@ doctrine, its own dispositions, and **only what it can actually observe**.
 ## Output
 
 **One reaction object** — not an array, and not wrapped in one. You are
-answering for a single faction:
+answering for a single faction, ops first and the story after them:
 
 - `factionId` — exactly the id you were given.
-- `narrative` — 1–3 sentences in that faction's voice or close third person.
-  What they conclude, and what they do about it.
 - `ops` — the mechanical consequence. May be empty when a faction genuinely
   chooses to wait, but a faction that never acts is a faction that isn't
   playing.
+- `narrative` — 1–3 sentences in that faction's voice or close third person.
+  What they conclude, and what their ops do about it.
 
 ## What the faction knows
 

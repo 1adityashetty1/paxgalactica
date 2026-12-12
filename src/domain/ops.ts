@@ -2111,16 +2111,18 @@ export const OP_PATHS: Record<Op['op'], readonly OpPath[]> = {
 };
 
 /** Standard envelope for every model call that produces state change. */
+// Ops before the story, so the story is written about what was decided
+// rather than the ops fitted to a story already told (bughunt 2026-12-10).
+// The schema is inlined into the prompt in this key order.
 export const ModelTurnOutputSchema = z.object({
-  narrative: z.string().min(1),
   // Nothing to emit is an answer, not an omission.
   ops: z.array(ModelOpSchema).default([]),
+  narrative: z.string().min(1),
 });
 export type ModelTurnOutput = z.infer<typeof ModelTurnOutputSchema>;
 
 /** What `/endtalk` extraction returns: the ordinary vocabulary plus treaties. */
 export const ExtractionOutputSchema = z.object({
-  narrative: z.string().min(1),
   /**
    * Which recorded concessions the two powers actually agreed, each as
    * `by:kind`. The engine builds every transfer they name — a payment, a thing
@@ -2156,6 +2158,8 @@ export const ExtractionOutputSchema = z.object({
     .default({ assets: [], pays: 0, cedes: [], lifts: [], obligations: [] }),
   // "Nothing was agreed" is the commonest honest outcome of a conversation.
   ops: z.array(ExtractionOpSchema).default([]),
+  // Last, so the record is written about the terms decided above it.
+  narrative: z.string().min(1),
 });
 export type ExtractionOutput = z.infer<typeof ExtractionOutputSchema>;
 
@@ -2280,6 +2284,18 @@ export const EstablishesSchema = z
       /** What gives it force, if anything. `record` for the arrangement and nothing more. */
       mechanism: CommitmentMechanismSchema.default('record'),
     });
+
+/**
+ * What a part establishes, or nothing. "Nothing" arrives as `[]` or as a record
+ * with no kind as often as left out — five of a playtest's arbiter retries
+ * (bughunt 2026-12-08) — and each was a retry paid for an honest answer.
+ */
+export const MaybeEstablishesSchema = z
+  .union([EstablishesSchema, z.array(z.never()).max(0), z.object({}).loose().refine((o) => (o as { kind?: unknown }).kind == null), z.null()])
+  .optional()
+  .transform((v): z.infer<typeof EstablishesSchema> | undefined =>
+    v && !Array.isArray(v) && typeof v.kind === 'string' ? (v as z.infer<typeof EstablishesSchema>) : undefined,
+  );
 
 /**
  * What the appraisal pass returns: how an action should be priced, decided
@@ -2441,7 +2457,7 @@ export const AppraisalSchema = z.object({
    * the op vocabulary has no other home. The arbitrator decides that a thing
    * is exclusive; the reducer enforces it.
    */
-  establishes: EstablishesSchema.optional(),
+  establishes: MaybeEstablishesSchema,
   /** The prizes the overt part could yield, named before the roll. See `OvertPartSchema.yields`. */
   yields: z.array(z.string()).optional(),
   /** How the overt part reaches another power, named before the roll. See `OvertPartSchema.reaches`. */
@@ -2450,6 +2466,8 @@ export const AppraisalSchema = z.object({
   buildsAt: z.array(z.string()).optional(),
   /** The fixtures the overt part raises, named before the roll. See `OvertPartSchema.founds`. */
   founds: z.array(z.object({ kind: z.string(), systemId: z.string() })).optional(),
+  /** The moves the overt part sends, named before the roll. See `OvertPartSchema.moves`. */
+  moves: z.array(z.object({ from: z.string(), to: z.string(), name: z.string().optional() })).optional(),
   /**
    * Read off a `DeclaredRulingSchema` ruling: whether the act has an overt part
    * (which is rolled), which of the actor's operatives that part involves, and
@@ -2498,6 +2516,14 @@ export const FoundsSchema = z.object({
   systemId: z.string().min(1),
 });
 export type Founds = z.infer<typeof FoundsSchema>;
+/** A move an overt part sends: see `OvertPartSchema.moves`. */
+export const RuledMoveSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  /** The force by name, when the words name one. */
+  name: z.string().min(1).optional(),
+});
+export type RuledMove = z.infer<typeof RuledMoveSchema>;
 
 export const OvertPartSchema = z.object({
   kind: z.literal('overt'),
@@ -2508,7 +2534,7 @@ export const OvertPartSchema = z.object({
   rationale: z.string().default(''),
   /** The acting power's own operatives this part involves, by name. Usually none. */
   involves: z.array(z.string().min(1).max(60)).max(4).default([]),
-  establishes: EstablishesSchema.optional(),
+  establishes: MaybeEstablishesSchema,
   /**
    * The kinds of thing this part could come away with if it works — `salvage`,
    * `prisoners`, `dossier` — named BEFORE the roll. A prize is minted only of a
@@ -2542,6 +2568,15 @@ export const OvertPartSchema = z.object({
    * in its place (playtest 2026-11-06).
    */
   founds: z.array(FoundsSchema).max(2).default([]),
+  /**
+   * The moves this part sends the power's own ships on — an attack, a
+   * return home, a sweep of its own orbit — from a world to a world, by id,
+   * named BEFORE the roll; empty for anything else, a raid and a blockade
+   * included. A failed roll still sends them: the order goes out badly. The
+   * engine writes the `move` when resolution left it out, as a failure once
+   * did (bughunt 2026-12-08).
+   */
+  moves: z.array(RuledMoveSchema).max(4).default([]),
 });
 /** How a declaration may reach into another power's business — see `OvertPartSchema.reaches`. */
 export type Reach = 'their_orders' | 'their_ships' | 'their_paper' | 'coercion';
@@ -2660,6 +2695,9 @@ export type DeclaredRuling = z.infer<typeof DeclaredRulingSchema>;
  * player to declare or negotiate it on its own. A ruling that is nothing but a
  * negotiation is the negotiation ruling.
  */
+/** How `oneActPerRuling` opens the note for an overt part it set aside. */
+export const SECOND_ACT = 'a second act, which needs an order of its own';
+
 export function oneActPerRuling(value: unknown): unknown {
   const r = value as { kind?: unknown; parts?: unknown };
   if (!r || typeof r !== 'object' || r.kind !== 'act' || !Array.isArray(r.parts)) return value;
@@ -2670,7 +2708,7 @@ export function oneActPerRuling(value: unknown): unknown {
   let overt = 0;
   const kept = parts.flatMap((p) => {
     if (p.kind === 'overt' && overt++ === 0) return [p];
-    if (p.kind === 'overt') return [{ kind: 'unexpressed', outcome: clip(`a second act, which needs an order of its own — ${said(p)}`) }];
+    if (p.kind === 'overt') return [{ kind: 'unexpressed', outcome: clip(`${SECOND_ACT} — ${said(p)}`) }];
     if (p.kind === 'negotiation') {
       const who = Array.isArray(p.withFactionIds) ? p.withFactionIds.join(' and ') : 'another power';
       return [{ kind: 'unexpressed', outcome: clip(`Needs ${who} to agree; open a channel: ${said(p)}`) }];
@@ -2729,6 +2767,7 @@ export function rulingToAppraisal(value: unknown): Appraisal {
       ? { buildsAt: [...new Set([...(overt.buildsAt ?? []), ...(overt.founds ?? []).map((f) => f.systemId)])] }
       : {}),
     ...(overt && (overt.founds ?? []).length > 0 ? { founds: overt.founds } : {}),
+    ...(overt && (overt.moves ?? []).length > 0 ? { moves: overt.moves } : {}),
     ...(covert.length > 0
       ? {
           covert: covert.map((c) => ({
@@ -2850,6 +2889,8 @@ export function cappedProse(max: number) {
 
 export const ReactionSchema = z.object({
   factionId: z.string().min(1),
+  // A power that chooses to wait sends nothing, and that is an answer.
+  ops: z.array(ModelOpSchema).default([]),
   /**
    * 1-3 sentences, and the cap is there because it was not being kept to.
    * Measured across a ten-turn campaign: a 546-character median against a
@@ -2857,8 +2898,6 @@ export const ReactionSchema = z.object({
    * of these are generated a turn, so the overrun is paid three times.
    */
   narrative: cappedProse(420),
-  // A power that chooses to wait sends nothing, and that is an answer.
-  ops: z.array(ModelOpSchema).default([]),
   /**
    * This power wants to talk, and what about.
    *

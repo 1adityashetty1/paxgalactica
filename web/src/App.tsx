@@ -16,6 +16,10 @@ import { helpPage } from '../../src/ui/help.js';
 import { commandControls, screenMode } from '../../src/ui/mode.js';
 import { EpilogueStage } from './components/EpilogueStage.js';
 import { PortraitStage } from './components/PortraitStage.js';
+import { BattleStage } from './components/BattleStage.js';
+import { BattlePanel } from './components/BattlePanel.js';
+import { defaultPosition, type Deployment } from '../../src/domain/battle-rounds.js';
+import { moveClass } from '../../src/ui/battlescreen.js';
 import { SidePanel } from './components/SidePanel.js';
 import { Splitter } from './components/Splitter.js';
 import { NO_SIZES, paneStyle, readPanes, type Pane, type PaneSizes } from '../../src/ui/panes.js';
@@ -110,6 +114,10 @@ export function App() {
     setChannelSeed((s) => ({ factionId, text, n: (s?.n ?? 0) + 1 }));
   }, []);
   const [cheatsOpen, setCheatsOpen] = useState(false);
+  /** The player's deployment for the battle waiting, as set on the stage. A new battle starts from where classes usually stand. */
+  const [deployment, setDeployment] = useState<Deployment>({});
+  const battleId = game.view?.combat?.battleId ?? null;
+  useEffect(() => setDeployment({}), [battleId]);
   const feedRef = useStickToBottom(game.messages.length);
 
   const { view, busy, say } = game;
@@ -215,6 +223,7 @@ export function App() {
     ended: !!view?.epilogue,
     channel: view ? (view.openChannel ?? draftChannel) : null,
     busy,
+    combat: (view?.combat ?? null) !== null || game.endings.length > 0,
   });
 
   if (mode === 'fatal') {
@@ -264,6 +273,9 @@ export function App() {
   }
 
   const player = view.state.factions.find((f) => f.id === view.state.playerFactionId);
+  // The battle screen holds the stage and the top of the side panel while a
+  // battle waits on the player or its ending is still up.
+  const inBattle = mode === 'combat';
   const activeChannel = view.openChannel ?? draftChannel;
   const controls = commandControls(mode, { actionsLeft: view.actionPoints.left, input, confirmEnd });
   // After the ending there is nobody left to talk to: a channel opened from a
@@ -330,6 +342,14 @@ export function App() {
               nobody left to talk to, so it takes the stage outright. */}
           {view.epilogue ? (
             <EpilogueStage epilogue={view.epilogue} onLeave={game.leaveCampaign} />
+          ) : inBattle ? (
+            <BattleStage
+              state={view.state}
+              view={view.combat}
+              ending={game.endings[0] ?? null}
+              deployment={deployment}
+              onMove={(hull, to) => setDeployment((d) => moveClass(d, hull, to, defaultPosition))}
+            />
           ) : activeChannel ? (
             <PortraitStage state={view.state} factionId={activeChannel} />
           ) : (
@@ -347,6 +367,23 @@ export function App() {
               onResize={resize('stage')}
               onDone={keepPanes}
               onReset={resetPane('stage')}
+            />
+          )}
+          {/* The orders sit under the battle they command, not in the side
+              column: below 900px that column stacks under the feed, and the
+              battle read as stuck with its question off the screen. */}
+          {inBattle && (
+            <BattlePanel
+              state={view.state}
+              view={view.combat}
+              ending={game.endings[0] ?? null}
+              endingsLeft={game.endings.length}
+              deployment={deployment}
+              busy={busy}
+              onOrder={(order) => void game.battle(order)}
+              onResetDeployment={() => setDeployment({})}
+              onMove={(hull, to) => setDeployment((d) => moveClass(d, hull, to, defaultPosition))}
+              onDismiss={game.dismissEnding}
             />
           )}
           <div className="feed" ref={feedRef}>
@@ -462,7 +499,7 @@ export function App() {
           onReset={resetPane('side')}
         />
         <div className="right" ref={rightRef}>
-          {activeChannel && (
+          {!inBattle && activeChannel && (
             <ChannelPanel
               view={view}
               factionId={activeChannel}

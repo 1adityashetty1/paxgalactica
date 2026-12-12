@@ -157,6 +157,7 @@ describe('the game, written under the null lexicon', () => {
       await attempt(() => calls.askAdvisor(end));
       await attempt(() => calls.reconcileNarrative('The walls went up.', 'raise_garrison +2', ['Trimmed to the ceiling.']));
       await attempt(() => calls.dressRimEvent('Unrest', 'Unrest at a world: half its garrison is lost.'));
+      await attempt(() => calls.parleySpeech(end.factions.find((f) => f.id === them)!, 'Their leader', 'the place', 'We will not leave. Fight, then.', [{ term: 'fight', open: true }], { side: 'defend', holder: null, facing: 'the other side' }));
       await attempt(() => calls.narrateEpilogue('the dossier', 'the characters'));
     });
     const scenario = scenarioStrings(end, createSeedState('freeworlds'));
@@ -167,7 +168,7 @@ describe('the game, written under the null lexicon', () => {
     }
     const kinds = new Set(captured.map((c) => c.kind));
     expect([...kinds].sort()).toEqual(
-      ['advisor', 'appraisal', 'breach_relevance', 'diplomacy', 'epilogue', 'event_flavour', 'extraction', 'reaction', 'reconcile', 'resolution'].sort(),
+      ['advisor', 'appraisal', 'breach_relevance', 'diplomacy', 'epilogue', 'event_flavour', 'extraction', 'parley', 'reaction', 'reconcile', 'resolution'].sort(),
     );
 
     const now = Object.fromEntries(

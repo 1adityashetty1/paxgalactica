@@ -27,6 +27,13 @@ describe('what the screen is doing', () => {
     expect(screenMode(playing)).toBe('declaring');
   });
 
+  it('puts a battle above a call in flight and a channel, and below the ending', () => {
+    expect(screenMode({ ...playing, combat: true, busy: 'Battle', channel: 'vigil' })).toBe('combat');
+    expect(screenMode({ ...playing, combat: true, ended: true })).toBe('ended');
+    const c = commandControls('combat', { actionsLeft: 2, input: 'x', confirmEnd: false });
+    expect(c).toMatchObject({ inputDisabled: true, sendDisabled: true, endDisabled: true, endTitle: 'Settle the battle first' });
+  });
+
   it('closes the command line once the campaign has ended', () => {
     const c = commandControls('ended', { actionsLeft: 2, input: 'take Vantic', confirmEnd: false });
     expect(c).toMatchObject({ inputDisabled: true, sendDisabled: true, endDisabled: true });

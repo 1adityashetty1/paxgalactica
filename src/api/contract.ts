@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { CheatSchema } from '../domain/cheats.js';
 import { AssignCommandOp, MergeFleetsOp, RelieveCommandOp, RenameFleetOp, SplitFleetOp } from '../domain/ops.js';
 import { ConcessionSchema, RetractionSchema } from '../domain/diplomacy.js';
-import { BattleReportSchema } from '../domain/battle.js';
+import { BattleReportSchema, EngagementViewSchema } from '../domain/battle.js';
+import { AnswerSchema, ApproachSchema, DeploymentSchema, ParleyChoiceSchema, RoundOrdersSchema } from '../domain/battle-rounds.js';
 import { RimEventKindSchema } from '../domain/events.js';
 import { CheckOutcomeSchema, FactionStatsSchema, StatNameSchema } from '../domain/checks.js';
 import { EpilogueViewSchema } from '../engine/epilogue.js';
@@ -362,6 +363,11 @@ export const CampaignViewSchema = z.object({
   /** Set once time has run out. While it is present the campaign is read-only. */
   epilogue: EpilogueViewSchema.nullable(),
   /**
+   * A battle of the player's that the turn stopped at, or null. The screen is
+   * the battle until it is settled; nothing else may be done meanwhile.
+   */
+  combat: EngagementViewSchema.nullable().default(null),
+  /**
    * What this server process has spent on model calls, and the cap, for the
    * running total in the top bar (docs/architecture.md A.5). Under a pasted key
    * the game spends the player's money, and a total they cannot see is a bill
@@ -515,7 +521,29 @@ export const TurnOutcomeSchema = z.object({
   rejections: z.array(OpRejectionSchema),
   briefing: BriefingSchema,
   costUsd: z.number(),
+  /**
+   * The turn stopped at one of the player's battles: time has not passed, and
+   * the next call is `POST /api/battle`. Null once the turn has landed. The
+   * reactions and notes before the battle come with the stop; the ones after
+   * it with the call that finishes the turn.
+   */
+  combat: EngagementViewSchema.nullable().default(null),
 });
+
+/** End the turn. `fight` asks to fight the player's battles on the battle screen. */
+export const EndTurnRequestSchema = z.object({ fight: z.boolean().default(false) });
+
+/** One choice in a battle the turn stopped at: whichever its `need` asks for. */
+export const BattleOrderRequestSchema = z.object({
+  battleId: z.string(),
+  approach: z.enum(['attack', 'standoff']).optional(),
+  parley: ParleyChoiceSchema.optional(),
+  opening: z.union([ApproachSchema, AnswerSchema]).optional(),
+  deployment: DeploymentSchema.optional(),
+  round: RoundOrdersSchema.optional(),
+  ground: z.enum(['take', 'hold']).optional(),
+});
+export type BattleOrderRequest = z.infer<typeof BattleOrderRequestSchema>;
 export type TurnOutcomeResponse = z.infer<typeof TurnOutcomeSchema>;
 
 export const PlayableFactionSchema = z.object({
@@ -890,6 +918,7 @@ export const ROUTES = {
   action: '/api/action',
   advisor: '/api/advisor',
   endturn: '/api/endturn',
+  battle: '/api/battle',
   discardStaged: '/api/staged/discard',
   cheat: '/api/cheat',
   organise: '/api/fleet',
