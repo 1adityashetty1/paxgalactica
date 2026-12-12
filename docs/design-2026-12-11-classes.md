@@ -29,6 +29,7 @@ The fix is not a constant. Each class needs a job that only rounds and positions
 - **Defenders make whatever decisions they like, wings included.**
 - **Armour is damage within the battle that heals afterwards.**
 - **Battles the player is not in stay a single roll**, but that roll should approximate the elements of the full battle.
+- **The opening is the same for both sides.** Attacker and defender choose from one menu, blind and at once; nothing about the opening depends on who is attacking.
 
 ## 1. A job for each class
 
@@ -74,28 +75,30 @@ Damage is tracked inside the fight only: each position carries a count of damage
 
 The reserve stops being a place warships go to waste, because each class does something different from it.
 
-**Both sides have all four bands.** A defender may put a wing out as an attacker may: a counter-flank that arrives in round 2 behind the attacker's van. If both sides put out a wing, the two wings meet each other in round 2 before either reaches a line. An attacker has no blind answer to choose, so it meets a defender's wing with its reserve, as §3 describes for the defender.
+**Both sides have all four bands.** A wing is a flank whichever side sends it: it arrives in round 2 behind the other side's van. If both sides put out a wing, the two wings meet each other in round 2 before either reaches a line.
 
 ## 3. The flank, and the reserve that meets it
 
 A flank has to threaten something real, or nobody needs to meet it.
 
+Everything here applies to either side: whoever flanks, the other side meets it.
+
 **An unmet flank.** The wing arrives in round 2 behind the van:
 - its boats' salvo is fired past the screen entirely, at the line (`pastScreen` is 1);
 - its escorts fire at the reserve and the transports, which are no longer safe behind the line;
-- for that round the defender's van does not take its `VAN_SHARE` of the wing's fire.
+- for that round the flanked side's van does not take its `VAN_SHARE` of the wing's fire.
 
 **Meeting it.** There are two ways, and they cost different things:
 
-1. **Guard the flanks** (the defender's answer, chosen blind before round 1). The defender's escorts are posted to the flank: they intercept the wing's salvo and meet its escorts. It costs those escorts' place in the van, so a direct assault finds the line less screened.
-2. **A reserve committed when the flank shows.** The opening is revealed before round 1's orders, so a defender who guessed wrong can commit its reserve in round 1 to meet a wing arriving in round 2. What it does depends on what it is:
+1. **Guard the flanks** (an opening, §5, chosen blind before round 1). The side's escorts are posted to the flanks: they intercept the wing's salvo and meet its escorts. It costs those escorts' place in the van, so a side that comes straight in finds the line less screened.
+2. **A reserve committed when the flank shows.** Both openings are revealed before round 1's orders, so a side that did not guard can commit its reserve in round 1 to meet a wing arriving in round 2. What it does depends on what it is:
    - **battleships** crush the wing. A wing of escorts and boats cannot stand against the line it was not meant to meet: the reserve's battleships fire on the wing alone that round, with the wing taking the whole of it, and the flank becomes a trap;
    - **escorts** intercept the wing's salvo, as a guarded flank would, and fight its escorts;
    - **boats** fire their salvo into the wing, which has no screen of its own.
 
-**What a reserve costs** is its guns until it is committed, and the round it is committed in, which it spends moving up (it answers the flank at once, but fires on the main line and is fired on only from the next round). If the attacker came straight in, a reserve of battleships sat out round 1. So a reserve is a hedge with a price: guarding the flanks commits to a flank in advance, and a reserve covers one without guessing, at the cost of guns if nobody comes round.
+**What a reserve costs** is its guns until it is committed, and the round it is committed in, which it spends moving up (it answers the flank at once, but fires on the main line and is fired on only from the next round). If the other side came straight in, a reserve of battleships sat out round 1. So a reserve is a hedge with a price: guarding the flanks commits to a flank in advance, and a reserve covers one without guessing, at the cost of guns if nobody comes round.
 
-**And it exploits.** An attacker that flanks has thinned its main line to do it. A reserve of battleships committed into the line in round 2 or 3 meets that thinner line fresh.
+**And it exploits.** A side that flanks has thinned its main line to do it. A reserve of battleships committed into the line in round 2 or 3 meets that thinner line fresh.
 
 **The commit bug.** As built, a reserve committed in a round is charged that round's losses without firing in it. The rule above (it neither fires nor is fired on that round) fixes it.
 
@@ -107,17 +110,25 @@ A flank has to threaten something real, or nobody needs to meet it.
 - **And an officer is always at risk.** They fall when the line they stand in is destroyed, or with their contingent as now. Moving the battleships to the reserve does not take the officer with them: an officer is where the fighting is.
 - **The lead officer** is unchanged: the senior officer of the largest contingent.
 
-## 5. The openings, recast by composition
+## 5. One menu of openings, for both sides
 
-With the classes doing different things, each opening suits a fleet, so the blind guess between them is a real read of the enemy's fleet:
+Today the attacker picks an approach (direct, flank, standoff) and the defender picks an answer (hold the line, guard the flanks, close the range). That split only made sense while the attacker alone could flank. Now both sides choose **from the same four**, blind and at once:
 
-| approach | suits | what it does | its answer |
-|---|---|---|---|
-| **direct** | a balanced fleet | the lines close in round 1 | **hold the line**: the defender's line fires first in round 1 (`COUNTER_EDGE`) |
-| **flank** | escorts and boats | §3 | **guard the flanks**: §3 |
-| **standoff** | battleships | round 1 is fought at long range: only battleships fire, and only at battleships and escorts in the van | **close the range**: the defender's escorts run in; round 1 is an ordinary exchange, with the defender's escorts firing first |
+| opening | suits | what it does | what it meets well | what it meets badly |
+|---|---|---|---|---|
+| **direct** | a balanced fleet | the lines close in round 1; the side's line fires first in round 1 against a side that did not come direct (`COUNTER_EDGE`) | standoff: it closes the range, and its escorts fire first | flank: its reserve and transports are open to the wing |
+| **flank** | escorts and boats | a wing goes round (§3) | direct: the wing lands unmet | guard: the wing is intercepted, and the line it left is thinner |
+| **standoff** | battleships | round 1 is fought at long range: only battleships fire, and only at battleships and escorts in the van | flank: the wing arrives into a line that has already fired a round | direct: the range is closed at once |
+| **guard flanks** | escorts | the side's escorts are posted to the flanks (§3) | flank | direct and standoff: the van it emptied is less screened |
 
-Standoff changes most: today it is an extra round of torpedo salvos, and it becomes the battleship fleet's opening.
+- **Both sides standing off**: round 1 is a long-range exchange between battle lines.
+- **Both sides flanking**: the wings meet each other in round 2 (§2).
+- **Both sides direct**: neither line fires first.
+- **Both sides guarding**: the escorts stand on the flanks and nothing comes round; the lines close in round 2 with their vans emptied.
+
+The reserve is the same for both: the way to react once both openings are revealed.
+
+**What stays different between the sides** is what each is fighting for, not what it may choose. The defender has the garrison and the world behind its line and holds the orbit if nobody breaks; the attacker brings the lift and decides whether to land. The battle screen's opening stop shows the same four choices to whichever side the player commands.
 
 ## 6. Battles the player is not in
 
@@ -125,7 +136,7 @@ Every other battle stays a **single roll** (`exchangeOnce`): no rounds, no stops
 
 | element of the round battle | in the single roll |
 |---|---|
-| the opening | each side's opening is drawn from its doctrine's weights (`policyApproach`, `policyAnswer`, already seeded); the right answer, or a fleet suited to its approach, tilts the exchange by the average edge it gives over the rounds |
+| the opening | each side's opening is drawn from one set of doctrine weights over the four (replacing `policyApproach` and `policyAnswer`, still seeded); the matchup between the two, and how well each side's fleet suits its opening, tilts the exchange by the average edge it gives over the rounds |
 | armour | battleships count for more against gun fire: the loss each side takes is charged with battleships needing more gun fire to sink, and torpedo tonnage sinking them outright |
 | the torpedo salvo past what is left of the screen | the salvo goes past the screen as it would stand in the round the policy fires it, not as it stands before the battle |
 | interception | escorts destroy part of the incoming salvo before it lands |
@@ -141,11 +152,11 @@ Every constant above is swept, not chosen, in the rounds mode of `pnpm fleetlab`
 
 - **Each class wins its own fight.** At equal credits, a fleet heavy in each class beats the fleet heavy in the class it is meant to beat, in rounds.
 - **The best fleet is mixed.** The best attacker and defender carry all three classes, and beat any one- or two-class fleet by a margin.
-- **The opening matters.** The right answer instead of a blind one moves the outcome by at least `OPENING_TARGET` (say ten points of losses), and the approach a fleet should pick depends on what it brought.
-- **A reserve pays sometimes.** Against an attacker that flanks a third of the time, a defender with a reserve of each class does better than one without, and worse than one that guessed right.
+- **The opening matters.** A good matchup instead of a bad one moves the outcome by at least `OPENING_TARGET` (say ten points of losses), for either side, and the opening a fleet should pick depends on what it brought.
+- **A reserve pays sometimes.** Against a side that flanks a third of the time, a side with a reserve of each class does better than one without, and worse than one that guessed right. Measured for attacker and defender alike.
 - **Default choices** still land inside the single exchange's outcome bands (`scripts/calibrate-rounds.mjs`).
 
-The bots need rules for each before the harness can see any of it: an approach chosen by composition, a wing and a reserve kept and committed (boats when the enemy screen is spent, the rest when a flank shows), on both sides. A choice nobody makes is a choice nobody has measured. These are the choices the player's opponent makes in the rounds, and the choices the single roll averages over.
+The bots need rules for each before the harness can see any of it: an opening chosen by composition, a wing and a reserve kept and committed (boats when the enemy screen is spent, the rest when a flank shows), on both sides. A choice nobody makes is a choice nobody has measured. These are the choices the player's opponent makes in the rounds, and the choices the single roll averages over.
 
 ## 8. Phases
 
@@ -153,12 +164,8 @@ The bots need rules for each before the harness can see any of it: an approach c
 2. **The torpedo boat:** a salvo the round the boats are engaged, past the screen as it stands then.
 3. **The escort:** interception, the flank and the pursuit.
 4. **The battleship:** damage within the battle, holding the orbit at round 3, and the standoff.
-5. **The wing and the reserve, on both sides:** a defender's wing, meeting a flank by class, the round spent moving up, and the commit bug.
+5. **One menu of openings, the wing and the reserve, on both sides:** the four openings for attacker and defender alike, meeting a flank by class, the round spent moving up, and the commit bug.
 6. **Officers in the line.**
 7. **The bots' choices**, then the single roll's approximations (§6), calibrated against the rounds.
 
 Each phase is pinned to a journal version (43 onward), so a battle fought before it replays as it was fought.
-
-## Open
-
-- Whether the attacker, which has no blind answer, should get one to a defender's wing, or meets it only with its reserve (§2).
