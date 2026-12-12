@@ -229,7 +229,9 @@ export function endingOf(report: BattleReport): Ending {
           : end.terms === 'we_withdraw'
             ? 'You withdrew'
             : end.terms === 'pay'
-              ? 'You paid them to leave'
+              ? attacking
+                ? say`You paid their {group} to leave the {presence}`
+                : 'You paid the attack to turn back'
               : say`The {node} surrendered`;
       break;
     case 'defender_withdrew':
@@ -263,7 +265,14 @@ export function endingOf(report: BattleReport): Ending {
       lines.push(attacking ? say`You hold over ${report.systemName} and landed nobody.` : say`They hold over ${report.systemName} and landed nobody.`);
       break;
     case 'no_lift':
-      lines.push(attacking ? 'Nobody was aboard to land.' : 'They had nobody aboard to land.');
+      // Who holds the orbit and who holds the world are different questions,
+      // and a player who paid a fleet away read "paid them to leave" as
+      // having bought the world.
+      lines.push(
+        attacking
+          ? say`Your {group} holds the {presence}, but carried nobody to land: ${report.systemName} is still theirs.`
+          : say`They hold the {presence}, but carried nobody to land: ${report.systemName} is still yours.`,
+      );
       break;
     case 'force_spent':
       lines.push('Nothing of the attack was left to land.');

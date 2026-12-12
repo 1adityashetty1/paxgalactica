@@ -78,7 +78,9 @@ describe('the battle screen', () => {
     const thrown = report({ commanded: 'defend', end: { contest: 'defender_withdrew', ground: 'thrown_back', terms: null } });
     expect(endingOf(thrown).tone).toBe('win');
     const paid = report({ commanded: 'attack', end: { contest: 'terms', ground: null, terms: 'pay' } });
-    expect(endingOf(paid).headline).toBe('You paid them to leave');
+    expect(endingOf(paid).headline).toBe('You paid their fleet to leave the orbit');
+    const bought = report({ commanded: 'attack', end: { contest: 'terms', ground: 'no_lift', terms: 'pay' } });
+    expect(endingOf(bought).lines[0]).toMatch(/holds the orbit, but carried nobody to land: .* is still theirs/);
     const stale = report({ commanded: 'attack', end: { contest: 'stalemate', ground: null, terms: null } });
     expect(endingOf(stale)).toMatchObject({ tone: 'even', headline: 'Neither side broke' });
   });
