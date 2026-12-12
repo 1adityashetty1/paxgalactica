@@ -3759,6 +3759,13 @@ export interface BattleRules {
    * version 42).
    */
   strikeNeedsTarget?: boolean;
+  /**
+   * In a battle fought in rounds, each side's boats fire one salvo, the round
+   * they are engaged, past what is left of the enemy screen then; there is no
+   * strike before the fleets close. Journal version 43
+   * (`docs/design-2026-12-11-classes.md` §1).
+   */
+  strikeWhenEngaged?: boolean;
 }
 
 /**
@@ -13787,6 +13794,7 @@ function resolveBattle(
     roundedBattles = true,
     approachStop = true,
     strikeNeedsTarget = true,
+    strikeWhenEngaged = true,
   } = rules;
   const target = state.systems.find((s) => s.id === systemId);
   if (!target) {
@@ -14973,7 +14981,9 @@ function resolveBattle(
     deep: pastScreen(firing, targetSide),
   });
 
-  if (!parleySettled) {
+  // In a battle fought in rounds the boats fire inside the rounds, the round
+  // they are engaged (journal version 43).
+  if (!parleySettled && !(strikeWhenEngaged && playerSide !== null)) {
     const attackerStacks = [...attackShare.values()];
     const defenderStacks = defenders.map(([, st]) => st);
     // Nothing fires at a side with nothing in the orbit (journal version 42).
@@ -15173,12 +15183,14 @@ function resolveBattle(
       mod: attackMod,
       mayWithdraw: attackEthic !== 'crusading',
       breakAt: 2,
+      strikeBonus: strikeBonus.attack,
     };
     const defendSide: RoundSide = {
       contingents: new Map(defenders.map(([id]) => [id, deploy(stackAt(target, id), dDeploy, false)])),
       mod: defendMod,
       mayWithdraw: !defenderStands,
       breakAt: holder === null ? 2 : breakOffRatio(state, holder),
+      strikeBonus: strikeBonus.defend,
     };
     tactics = {
       approach,
@@ -15195,7 +15207,9 @@ function resolveBattle(
         rec.kind === 'range'
           ? say`Round ${rec.round} over ${target.name}, at range: {munitions} on both sides; ${coalition} ${verb('loses', 'lose')} ${ships(aLost)}, the defenders lose ${dLost}.`
           : rec.kind === 'exchange'
-            ? say`Round ${rec.round} over ${target.name}: ${coalition} ${verb('loses', 'lose')} ${ships(aLost)}, the defenders lose ${dLost}.`
+            ? rec.strike
+              ? say`Round ${rec.round} over ${target.name}, {munitions} running in first: ${coalition} ${verb('loses', 'lose')} ${ships(aLost)}, the defenders lose ${dLost}.`
+              : say`Round ${rec.round} over ${target.name}: ${coalition} ${verb('loses', 'lose')} ${ships(aLost)}, the defenders lose ${dLost}.`
             : '';
       return {
         turn: state.turn,
@@ -15223,6 +15237,7 @@ function resolveBattle(
       answer,
       salt,
       turn: state.turn,
+      strikeWhenEngaged,
       ordersFor: (side, r, view, soFar) => {
         const policy = () => policyOrders(side, side === 'attack' ? attackSide : defendSide, view);
         const measured = combatMeasure?.[side];

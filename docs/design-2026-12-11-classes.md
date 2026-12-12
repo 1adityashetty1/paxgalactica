@@ -183,10 +183,19 @@ The battleship fleet beats everything, the escort fleet beats the boat fleet, an
 
 **4. The single roll and the rounds disagree most at the ends.** With doctrine on both sides, a 1.5:1 to 3:1 attacker takes the world 38–80% of the time in one exchange and every time in rounds; a 1:2 attacker loses 42–67% of its weight in one exchange and 74–79% in rounds. Summed drift over the fourteen cases: **8.10**. This is the number §6 sets out to bring down.
 
+### After phase 2: the salvo when engaged
+
+Measured the same way once each side's boats fire one salvo the round they are engaged, before a side can break off that round:
+
+- **Timing pays.** An attacker holding its boats back and committing them in round 2 takes the world 78% of the time, against 71% with every class engaged: the first time a reserve has beaten going all in. Held back and never committed, 36%.
+- **The boat fleet is weaker than before**, now that it fires once and not again in a standoff's range round: it loses 53 points of margin to the line (42 before) and wins its own mirror 22% of the time (72%). Its whole fire lands in round 1 into a full screen, then it breaks off on weight. Armour (phase 4) and the screen's interception (phase 3) are what are meant to give it its fight; this phase only moves when it fires.
+- **A flank is still worth nothing**: the side the wing is coming for breaks off or is broken before round 2.
+- **Parity** does not move (8.10): the calibration cases carry no boats.
+
 ## 8. Phases
 
 1. **Measure first.** Built: `pnpm fleetlab --rounds`, and the baseline above.
-2. **The torpedo boat:** a salvo the round the boats are engaged, past the screen as it stands then.
+2. **The torpedo boat:** built (journal version 43). A salvo the round the boats are engaged, past the screen as it stands then.
 3. **The escort:** interception, the flank and the pursuit.
 4. **The battleship:** damage within the battle, holding the orbit at round 3, and the standoff.
 5. **One menu of openings, the wing and the reserve, on both sides:** the four openings for attacker and defender alike, meeting a flank by class, the round spent moving up, and the commit bug.

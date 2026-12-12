@@ -5,6 +5,7 @@ import {
   RoundOrdersSchema,
   deploy,
   fightRounds,
+  pastScreenOf,
   rejoin,
   type Answer,
   type Approach,
@@ -40,6 +41,15 @@ const fight = (
   };
   return fightRounds(input);
 };
+/** The same, with each side's boats firing the round they are engaged (journal version 43). */
+const fightSalvos = (
+  attack: RoundSide,
+  defend: RoundSide,
+  approach: Approach = 'direct',
+  answer: Answer = 'guard_flanks',
+  orders: (s: 'attack' | 'defend', r: number) => RoundOrders = () => steady,
+): ReturnType<typeof fightRounds> =>
+  fightRounds({ attack, defend, approach, answer, salt: 'test', turn: 3, strikeWhenEngaged: true, ordersFor: (s, r) => orders(s, r) });
 const left = (m: Map<string, ReturnType<typeof deploy>>): ShipStack => rejoin(m.get('x')!);
 
 describe('the fight in orbit, in rounds', () => {
@@ -173,6 +183,65 @@ function landingTurn(): { before: WorldState; id: string } {
   }
   throw new Error('no battle');
 }
+
+describe('a salvo the round the boats are engaged', () => {
+  const stands = { mayWithdraw: false };
+
+  it('fires once, in round 1, from boats in the line', () => {
+    const r = fightSalvos(side({ battleship: 10, torpedo_boat: 6 }, stands), side({ battleship: 10 }, stands));
+    expect(r.rounds[0]!.strike?.attack).toBeGreaterThan(0);
+    for (const rec of r.rounds.slice(1)) expect(rec.strike?.attack ?? 0).toBe(0);
+  });
+
+  it('fires from the wing on round 2 of a flank, and not before', () => {
+    const atk = side({ battleship: 10, torpedo_boat: 6 }, stands);
+    atk.contingents = new Map([['x', deploy({ battleship: 10, torpedo_boat: 6 }, { torpedo_boat: 'wing' }, true)]]);
+    const r = fightSalvos(atk, side({ battleship: 10 }, stands), 'flank', 'hold_line');
+    expect(r.rounds[0]!.strike?.attack ?? 0).toBe(0);
+    expect(r.rounds[1]!.strike?.attack).toBeGreaterThan(0);
+  });
+
+  it('holds a reserve of boats until it is committed, and fires then', () => {
+    const held = () => {
+      const s = side({ battleship: 10, torpedo_boat: 6 }, stands);
+      s.contingents = new Map([['x', deploy({ battleship: 10, torpedo_boat: 6 }, { torpedo_boat: 'reserve' }, false)]]);
+      return s;
+    };
+    const never = fightSalvos(held(), side({ battleship: 10 }, stands));
+    expect(never.rounds.every((rec) => (rec.strike?.attack ?? 0) === 0)).toBe(true);
+    const late = fightSalvos(held(), side({ battleship: 10 }, stands), 'direct', 'guard_flanks', (s, r) =>
+      s === 'attack' && r === 2 ? { ...steady, commit: true } : steady,
+    );
+    expect(late.rounds[0]!.strike?.attack ?? 0).toBe(0);
+    expect(late.rounds[1]!.strike?.attack).toBeGreaterThan(0);
+  });
+
+  it('goes past what is left of the screen at the heaviest hulls', () => {
+    expect(pastScreenOf(12, 0)).toBe(1);
+    expect(pastScreenOf(12, 6)).toBe(0.5);
+    expect(pastScreenOf(12, 12)).toBe(0);
+    const bare = fightSalvos(side({ battleship: 4, torpedo_boat: 20 }, stands), side({ battleship: 8 }, stands));
+    const screened = fightSalvos(side({ battleship: 4, torpedo_boat: 20 }, stands), side({ battleship: 8, escort: 20 }, stands));
+    const lost = (r: ReturnType<typeof fightRounds>) => 8 - (r.rounds[0]!.after.defend.get('x')!.battleship ?? 0);
+    expect(lost(bare)).toBeGreaterThan(lost(screened));
+  });
+
+  it('is the whole of a standoff\'s range round', () => {
+    const r = fightSalvos(side({ battleship: 8, torpedo_boat: 10 }, stands), side({ battleship: 8 }, stands), 'standoff', 'hold_line');
+    expect(r.rounds[0]!.kind).toBe('range');
+    expect(r.rounds[0]!.attackFire).toBe(r.rounds[0]!.strike?.attack);
+    expect(r.rounds[1]!.strike?.attack ?? 0).toBe(0);
+  });
+
+  it('lands before a side breaks off that round', () => {
+    const r = fightSalvos(side({ battleship: 20, torpedo_boat: 10 }), side({ battleship: 6 }), 'direct', 'guard_flanks', (s, n) =>
+      s === 'defend' && n === 1 ? { ...steady, withdraw: true } : steady,
+    );
+    expect(r.end).toBe('defender_withdrew');
+    expect(r.rounds[0]!.strike?.attack).toBeGreaterThan(0);
+    expect(left(r.defend).battleship ?? 0).toBeLessThan(6);
+  });
+});
 
 describe("the player's battle is fought in rounds", () => {
   it('reports its rounds, its own rolls and how it was opened', () => {

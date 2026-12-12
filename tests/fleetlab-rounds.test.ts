@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { trial } from '../src/fleetlab.js';
-import { cell, fleet, HEAVY, LAB_LIFT, margin, mean, openingMatrix } from '../src/fleetlab-rounds.js';
+import { cell, fleet, HEAVY, LAB_LIFT, mean, openingMatrix } from '../src/fleetlab-rounds.js';
 
 const attacker = { battleship: 10, escort: 6, torpedo_boat: 6, lifter: LAB_LIFT };
 const defender = { battleship: 8, escort: 6, torpedo_boat: 6 };
@@ -52,8 +52,10 @@ describe('the lab', () => {
     expect((f.battleship ?? 0) * 60 + (f.escort ?? 0) * 30 + (f.torpedo_boat ?? 0) * 30).toBeLessThanOrEqual(1800);
   });
 
-  it('finds a standoff answered by closing the range worse for the boat fleet that stood off', () => {
-    const o = openingMatrix(fleet(1800, HEAVY.strike!, LAB_LIFT), fleet(1500, HEAVY.line!), 'strike vs line', 6);
-    expect(margin(o.cells.standoff.close_range)).toBeLessThan(margin(o.cells.standoff.hold_line));
+  it('fights every approach against every answer', () => {
+    const o = openingMatrix(fleet(1800, HEAVY.balanced!, LAB_LIFT), fleet(1500, HEAVY.line!), 'balanced vs line', 2);
+    for (const ap of ['direct', 'flank', 'standoff'] as const) {
+      for (const an of ['hold_line', 'guard_flanks', 'close_range'] as const) expect(o.cells[ap][an].battles).toBe(2);
+    }
   });
 });

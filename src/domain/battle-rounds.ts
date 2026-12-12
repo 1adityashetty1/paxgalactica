@@ -201,6 +201,8 @@ export interface RoundSide {
   mayWithdraw: boolean;
   /** The odds against it at which its policy breaks off. */
   breakAt: number;
+  /** A gunnery officer's multiplier on the side's salvos, as a fraction: 0.4 is +40%. */
+  strikeBonus?: number;
 }
 
 /** Which positions are firing and being fired on this round. */
@@ -224,6 +226,13 @@ export interface FightInput {
   /** The battle's salt, without a round; each round adds its own. */
   salt: string;
   turn: number;
+  /**
+   * Each side's boats fire one salvo a battle, the round they are engaged, past
+   * what is left of the enemy screen then (journal version 43,
+   * `docs/design-2026-12-11-classes.md` §1). Off, the boats fired before the
+   * fleets closed, outside this function, and again in a standoff's range round.
+   */
+  strikeWhenEngaged?: boolean;
   /**
    * The orders for a round. Handed the fight so far, so a caller that must
    * stop and ask can say where things stand.
@@ -252,6 +261,8 @@ export interface RoundRecord {
   orders: { attack: RoundOrders; defend: RoundOrders };
   /** What happened: an exchange, a range round, or a side breaking off. */
   kind: 'exchange' | 'range' | 'attacker_withdrew' | 'defender_withdrew';
+  /** Salvo tons each side fired at the start of the round, the gunnery officer included. */
+  strike?: { attack: number; defend: number };
   /** Each contingent's stack before and after this round. */
   before: { attack: Map<string, ShipStack>; defend: Map<string, ShipStack> };
   after: { attack: Map<string, ShipStack>; defend: Map<string, ShipStack> };
@@ -394,6 +405,34 @@ function chargeSide(
 const postureFactor = (p: Posture): number =>
   p === 'press' ? 1 + POSTURE_SWING : p === 'pull_back' ? 1 - POSTURE_SWING : 1;
 
+/**
+ * The share of a salvo that goes past the screen at the heaviest hulls: one
+ * less the screen's tons over the firing boats' tons, read at the moment the
+ * salvo is fired. A screen matching the boats ton for ton turns it all aside.
+ */
+export function pastScreenOf(firingStrikeTons: number, targetScreenTons: number): number {
+  if (firingStrikeTons <= 0) return 0;
+  return Math.max(0, 1 - Math.min(1, targetScreenTons / firingStrikeTons));
+}
+
+const strikeTonsOf = (stacks: ShipStack[]): number => STRIKE.reduce((n, h) => n + tonsOfClass(stacks, h), 0);
+
+/**
+ * Land a salvo on one contingent: spread over its engaged positions by
+ * tonnage, `deep` of it past the loss order at the heaviest hulls. A salvo
+ * fired at a side with nothing engaged falls on whatever it has.
+ */
+function landSalvo(p: Positions, tons: number, deep: number, at: Position[]): void {
+  let fighting = at.filter((pos) => tonsIn(p[pos]) > 0);
+  if (fighting.length === 0) fighting = POSITIONS.filter((pos) => tonsIn(p[pos]) > 0);
+  const total = fighting.reduce((n, pos) => n + tonsIn(p[pos]), 0);
+  if (total <= 0) return;
+  for (const pos of fighting) {
+    const share = (tons * tonsIn(p[pos])) / total;
+    p[pos] = strikeStack(p[pos], Math.min(share, tonsIn(p[pos])), deep).left;
+  }
+}
+
 /** Round salt: the battle's, plus the round. */
 export const roundSalt = (salt: string, round: number): string => `${salt}:r${round}`;
 
@@ -408,6 +447,54 @@ export function fightRounds(input: FightInput): FightResult {
   const committed = { attack: false, defend: false };
   const rounds: RoundRecord[] = [];
   const countered = ANSWERS_TO[answer] === approach;
+  const salvos = input.strikeWhenEngaged ?? false;
+  /** Which positions of each contingent have fired their salvo: boats fire once a battle. */
+  const fired = { attack: new Map<string, Set<Position>>(), defend: new Map<string, Set<Position>>() };
+  /** The positions a side has engaged this round, by name. */
+  const engagedAt = (side: 'attack' | 'defend', r: number): Position[] => {
+    const out: Position[] = ['van', 'line'];
+    if (side === 'defend' || approach !== 'flank' || r >= 2) out.push('wing');
+    if (committed[side]) out.push('reserve');
+    return out;
+  };
+  /**
+   * Both sides' salvos for round `r`, fired at once against the fleets as they
+   * stand: every engaged position whose boats have not yet fired, past what is
+   * left of the enemy's screen. Returns the tons each side fired.
+   */
+  const fireSalvos = (r: number): { attack: number; defend: number } => {
+    const plan = (side: 'attack' | 'defend', own: Map<string, Positions>, enemy: Map<string, Positions>, enemySide: 'attack' | 'defend') => {
+      const at = engagedAt(side, r);
+      const firing: ShipStack[] = [];
+      for (const [id, p] of own) {
+        const done = fired[side].get(id) ?? new Set<Position>();
+        for (const pos of at) {
+          if (done.has(pos) || strikeTonsOf([p[pos]]) <= 0) continue;
+          firing.push(p[pos]);
+          done.add(pos);
+        }
+        fired[side].set(id, done);
+      }
+      const bonus = (side === 'attack' ? attack : defend).strikeBonus ?? 0;
+      const tons = torpedoStrike(firing) * (1 + bonus);
+      const enemyAt = engagedAt(enemySide, r);
+      const screen = sideStacks(enemy, (p) => enemyAt.map((pos) => p[pos])).reduce((n, st) => n + tonsOfClass([st], SCREEN), 0);
+      return { amount: tons, deep: pastScreenOf(strikeTonsOf(firing), screen), enemyAt };
+    };
+    const a = plan('attack', atk, def, 'defend');
+    const d = plan('defend', def, atk, 'attack');
+    const land = (side: Map<string, Positions>, shot: { amount: number; deep: number; enemyAt: Position[] }) => {
+      if (shot.amount <= 0) return;
+      const total = sideStacks(side, (p) => [rejoin(p)]).reduce((n, st) => n + tonsIn(st), 0);
+      for (const p of side.values()) {
+        const share = total > 0 ? (shot.amount * tonsIn(rejoin(p))) / total : 0;
+        if (share > 0) landSalvo(p, share, shot.deep, shot.enemyAt);
+      }
+    };
+    land(def, a);
+    land(atk, d);
+    return { attack: a.amount, defend: d.amount };
+  };
 
   const weights = () => {
     const r = rounds.length + 1;
@@ -430,7 +517,7 @@ export function fightRounds(input: FightInput): FightResult {
     // left in front of it to hide behind.
     if (weights().attackWeight <= 0) committed.attack = true;
     if (weights().defendWeight <= 0) committed.defend = true;
-    const w = weights();
+    let w = weights();
     const view: RoundView = { round: r, ...w, attackMod: attack.mod, defendMod: defend.mod };
     const soFar: FightSoFar = { rounds, attack: atk, defend: def, committed };
     const aOrders = input.ordersFor('attack', r, view, soFar);
@@ -440,13 +527,29 @@ export function fightRounds(input: FightInput): FightResult {
 
     const before = { attack: snapshot(atk), defend: snapshot(def) };
     const roll = rollD20(input.turn, roundSalt(input.salt, r));
+    let salvo: { attack: number; defend: number } | undefined;
     const record = (kind: RoundRecord['kind'], attackFire: number, defendFire: number): void => {
       rounds.push({
         round: r, roll, attackFire, defendFire, kind,
         orders: { attack: aOrders, defend: dOrders },
         before, after: { attack: snapshot(atk), defend: snapshot(def) },
+        ...(salvo ? { strike: salvo } : {}),
       });
     };
+
+    // The boats engaged this round run in first, both sides at once, ahead of
+    // the fleets: a side that breaks off this round has taken the salvo
+    // already, as the single exchange's strike landed before its break-off.
+    if (salvos) {
+      salvo = fireSalvos(r);
+      if (salvo.attack <= 0 && salvo.defend <= 0) salvo = undefined;
+      // A side the salvos have left nothing that can shoot has lost the orbit,
+      // whether or not it meant to break off this round.
+      if (salvo && (!armed(def) || !armed(atk))) {
+        record('exchange', salvo.attack, salvo.defend);
+        continue;
+      }
+    }
 
     // A side that breaks off does so before the round is fought. Both at once
     // is the attacker giving up the attack: the defender was already home.
@@ -459,9 +562,18 @@ export function fightRounds(input: FightInput): FightResult {
       return { end: 'defender_withdrew', rounds, attack: atk, defend: def, committed };
     }
 
+    if (salvos) {
+      if (r === 1 && approach === 'standoff' && !countered) {
+        // A standoff's first round is fought at range: the salvos are its
+        // whole fire, and the lines do not close.
+        record('range', salvo?.attack ?? 0, salvo?.defend ?? 0);
+        continue;
+      }
+    }
+
     // A standoff's first round is fought at range: the boats fire again and
     // the lines do not close. Closing the range cancels it.
-    if (r === 1 && approach === 'standoff' && !countered) {
+    if (!salvos && r === 1 && approach === 'standoff' && !countered) {
       const aBoats = torpedoStrike(sideStacks(atk, (p) => [p.line, p.wing]));
       const dBoats = torpedoStrike(sideStacks(def, (p) => [p.line, p.van]));
       const aTons = sideStacks(def, (p) => [p.van, p.line]).reduce((n, s) => n + tonsIn(s), 0);
@@ -481,7 +593,7 @@ export function fightRounds(input: FightInput): FightResult {
     // A wing arriving on round 2 opens with its boats: a salvo past the screen
     // at the reserve, or, on a guarded flank, into the van like any strike.
     let wingSalvo = 0;
-    if (r === 2 && approach === 'flank') {
+    if (!salvos && r === 2 && approach === 'flank') {
       wingSalvo = torpedoStrike(sideStacks(atk, (p) => [p.wing]));
       if (wingSalvo > 0) {
         const tons = sideStacks(def, (p) => [rejoin(p)]).reduce((n, st) => n + tonsIn(st), 0);
@@ -497,6 +609,8 @@ export function fightRounds(input: FightInput): FightResult {
       }
     }
 
+    // The salvos have struck: the exchange is fought by what is left.
+    if (salvo) w = weights();
     const swing = (roll - 10.5) / 22;
     // The right answer to an approach favours the defender; the wrong one, on
     // a direct assault, catches its line spread thin.

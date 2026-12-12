@@ -7467,6 +7467,14 @@ only the orbital step differs.
 - **Each round.** Press or pull back, aim at the line, the heaviest hulls or the
   transports, commit the reserve, or withdraw. An uncommitted reserve escapes a
   withdrawal whole, and a crusader cannot withdraw.
+- **A salvo the round the boats are engaged** (journal version 43,
+  `BattleRules.strikeWhenEngaged`, `docs/design-2026-12-11-classes.md` §1).
+  There is no strike before the fleets close. Each position's boats fire once
+  a battle: the line in round 1, a flanking wing in round 2, a reserve the
+  round it is committed. A salvo goes past whatever is left of the enemy's
+  engaged escorts at that moment (`pastScreenOf`), lands before a side can
+  break off that round, and is the whole of a standoff's range round. A
+  gunnery officer multiplies it.
 - **Then the ground.** Take the world, or hold over it.
 - **Who gives the orders.** The player gives a side its orders when theirs is
   the largest contingent, their officer leads it, or every other contingent on

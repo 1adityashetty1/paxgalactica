@@ -42,11 +42,11 @@ export function bandMeaning(band: Position): string {
     case 'van':
       return say`Takes fire first, and is the only screen against {munitions}.`;
     case 'line':
-      return 'The main exchange.';
+      return say`The main exchange. {Strike_units} here fire their one {volley} in round 1.`;
     case 'wing':
-      return 'Arrives on round 2 of a flank, past the van at what stands behind it. Fights in the line otherwise.';
+      return say`Arrives on round 2 of a flank, past the van at what stands behind it, and its {strike_units} fire then. Fights in the line otherwise.`;
     case 'reserve':
-      return 'Out of the fight until committed, and cannot be hit except by a wing. Leaves whole on a withdrawal.';
+      return say`Out of the fight until committed, and cannot be hit except by a wing. Leaves whole on a withdrawal. {Strike_units} held here fire the round they are committed, past whatever is left of the enemy screen.`;
   }
 }
 
@@ -137,7 +137,7 @@ export function approachChoices(): Choice<Approach>[] {
   const said: Record<Approach, [string, string]> = {
     direct: ['Direct', 'Full weight from round 1.'],
     flank: ['Flank', 'The wing arrives on round 2 and fires past the van at the line and what stands behind it.'],
-    standoff: ['Standoff', say`Round 1 at range: the {strike_units} fire a second {volley}, both lines fire at half weight.`],
+    standoff: ['Standoff', say`Round 1 at range: the {strike_units} fire their {volley} and the lines do not close.`],
   };
   return APPROACHES.map((id) => ({
     id,
