@@ -48,6 +48,7 @@ import {
   type Positions,
   MAX_ROUNDS,
   type RoundOrders,
+  type Deployment,
   type RoundRecord,
   type RoundSide,
   type SideChoicesInput,
@@ -773,6 +774,8 @@ let saltWithLog = true;
 let combatChoices: Record<string, SideChoicesInput> | undefined;
 /** Whether a missing player choice stops the tick rather than being filled by doctrine. */
 let combatInteractive = false;
+/** `CombatInput.measure`, scoped the same way. */
+let combatMeasure: CombatInput['measure'];
 
 /** What a battle the player commands still needs from them. */
 export interface BattleNeed {
@@ -806,6 +809,21 @@ export interface CombatInput {
   choices?: Record<string, SideChoicesInput>;
   /** Stop at the first missing choice (`BattleNeedsOrders`) instead of filling it by doctrine. */
   interactive?: boolean;
+  /**
+   * Both sides' choices in every battle fought in rounds, for measuring
+   * (`pnpm fleetlab --rounds`), never for play. Each overrides the player's
+   * choice and the side's doctrine alike; what it leaves out is filled as
+   * usual. A round's orders are laid over the doctrine's for that round, so a
+   * side told only when to commit its reserve still breaks off at its odds.
+   */
+  measure?: Partial<Record<'attack' | 'defend', MeasuredChoices>>;
+}
+
+/** One side's choices for `CombatInput.measure`. */
+export interface MeasuredChoices {
+  opening?: Approach | Answer;
+  deployment?: Deployment;
+  rounds?: Partial<RoundOrders>[];
 }
 
 /**
@@ -11255,8 +11273,10 @@ export interface TickResult extends Omit<ApplyResult, 'acts' | 'ended'> {
 export function tickTurn(input: WorldState, legacy: LegacyRules = {}, combat: CombatInput = {}): TickResult {
   const outerChoices = combatChoices;
   const outerInteractive = combatInteractive;
+  const outerMeasure = combatMeasure;
   combatChoices = combat.choices;
   combatInteractive = combat.interactive ?? false;
+  combatMeasure = combat.measure;
   const outer = scopeEngineNotes;
   const outerOrders = scopeOrderLines;
   const outerHeat = runHeat;
@@ -11287,6 +11307,7 @@ export function tickTurn(input: WorldState, legacy: LegacyRules = {}, combat: Co
   } finally {
     combatChoices = outerChoices;
     combatInteractive = outerInteractive;
+    combatMeasure = outerMeasure;
     endedOut = outerEnded;
     actsOut = outerActs;
     scopeEngineNotes = outer;
@@ -15122,22 +15143,30 @@ function resolveBattle(
         // The salvo, if one ran in: its losses are on the board already.
         fought: [...rounds],
       });
-    const approach = decide<Approach>(
+    const measuredOpening = (side: 'attack' | 'defend', list: readonly string[]) => {
+      const o = combatMeasure?.[side]?.opening;
+      return o !== undefined && list.includes(o) ? o : undefined;
+    };
+    const approach = (measuredOpening('attack', APPROACHES) as Approach | undefined) ?? decide<Approach>(
       'attack',
       opening && (APPROACHES as readonly string[]).includes(opening) ? (opening as Approach) : undefined,
       { what: 'opening', round: 0 },
       () => policyApproach(attackEthic, attackStack, state.turn, salt),
       drawnUp,
     );
-    const answer = decide<Answer>(
+    const answer = (measuredOpening('defend', ANSWERS) as Answer | undefined) ?? decide<Answer>(
       'defend',
       opening && (ANSWERS as readonly string[]).includes(opening) ? (opening as Answer) : undefined,
       { what: 'opening', round: 0 },
       () => policyAnswer(defendEthic, state.turn, salt),
       drawnUp,
     );
-    const aDeploy = commands('attack') ? (chosen?.deployment ?? {}) : policyDeployment(approach, attackStack);
-    const dDeploy = commands('defend') ? (chosen?.deployment ?? {}) : {};
+    const aDeploy = combatMeasure?.attack
+      ? (combatMeasure.attack.deployment ?? policyDeployment(approach, attackStack))
+      : commands('attack') ? (chosen?.deployment ?? {}) : policyDeployment(approach, attackStack);
+    const dDeploy = combatMeasure?.defend
+      ? (combatMeasure.defend.deployment ?? {})
+      : commands('defend') ? (chosen?.deployment ?? {}) : {};
     const defenderStands = holderEthic === 'crusading' || (holder !== null && refusesToBreakOff(state, holder));
     const attackSide: RoundSide = {
       contingents: new Map([...attackShare].map(([id, st]) => [id, deploy(st, aDeploy, approach === 'flank')])),
@@ -15194,8 +15223,11 @@ function resolveBattle(
       answer,
       salt,
       turn: state.turn,
-      ordersFor: (side, r, view, soFar) =>
-        decide<RoundOrders>(
+      ordersFor: (side, r, view, soFar) => {
+        const policy = () => policyOrders(side, side === 'attack' ? attackSide : defendSide, view);
+        const measured = combatMeasure?.[side];
+        if (measured) return { ...policy(), ...(measured.rounds?.[r - 1] ?? {}) };
+        return decide<RoundOrders>(
           side,
           chosen?.rounds[r - 1],
           { what: 'round', round: r },
@@ -15209,7 +15241,8 @@ function resolveBattle(
               committed: soFar.committed,
               fought: [...rounds, ...soFar.rounds.map(asReported)],
             }),
-        ),
+        );
+      },
     });
     for (const rec of fought.rounds) {
       const reported = asReported(rec);

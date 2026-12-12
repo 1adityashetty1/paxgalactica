@@ -158,9 +158,34 @@ Every constant above is swept, not chosen, in the rounds mode of `pnpm fleetlab`
 
 The bots need rules for each before the harness can see any of it: an opening chosen by composition, a wing and a reserve kept and committed (boats when the enemy screen is spent, the rest when a flank shows), on both sides. A choice nobody makes is a choice nobody has measured. These are the choices the player's opponent makes in the rounds, and the choices the single roll averages over.
 
+## Baseline: today's rules, measured (phase 1)
+
+`pnpm fleetlab --rounds` (`src/fleetlab-rounds.ts`) fights every battle through the reducer, in rounds, with both sides' choices set by `CombatInput.measure` and doctrine filling the rest, sixty rolls a cell, over a world the holder can fall back to. What it found on 2026-12-11, before any class changes:
+
+**1. Each class does not win its own fight.** At 1800 credits each, attacker rows, defender columns, the share of battles the attacker won the orbit:
+
+| | line | screen | strike | balanced |
+|---|---|---|---|---|
+| **line** | 22% | 78% | 100% | 97% |
+| **screen** | 0% | 0% | 100% | 50% |
+| **strike** | 0% | 0% | 72% | 0% |
+| **balanced** | 0% | 5% | 100% | 48% |
+
+The battleship fleet beats everything, the escort fleet beats the boat fleet, and the boat fleet beats nothing, not even the line it is meant to answer (it loses 42 points of the margin to it). There is no triangle: there is a ladder with the line at the top.
+
+**2. The opening barely matters.** Over three pairings, the right answer is worth 0–5 points of margin against a blind guess, and the widest gap between two answers is under 8 points, with one exception: a boat fleet standing off against a line loses 32 points when the line closes the range, because its standoff is its only good round. A **flank is worth exactly nothing**: every answer gives the same result, because the defender breaks off or is broken in round 1, before the wing arrives in round 2.
+
+**3. A reserve does not pay.** Holding a class back, committed on seeing a flank, later, or never:
+
+- A defender's reserve of battleships leaves only the light classes engaged; it breaks off at once and the reserve escapes whole. It loses the world every time, for 14–19% of its fleet.
+- A reserve of escorts or of boats changes the margin by a few points either way and never matches the right answer.
+- An attacker's reserve of battleships breaks off at once and takes nothing; of escorts, it takes the world 40% of the time instead of 76%.
+
+**4. The single roll and the rounds disagree most at the ends.** With doctrine on both sides, a 1.5:1 to 3:1 attacker takes the world 38–80% of the time in one exchange and every time in rounds; a 1:2 attacker loses 42–67% of its weight in one exchange and 74–79% in rounds. Summed drift over the fourteen cases: **8.10**. This is the number §6 sets out to bring down.
+
 ## 8. Phases
 
-1. **Measure first.** A rounds mode for `pnpm fleetlab` that can sweep compositions, openings and reserves against each other, with the current rules, so every later step is compared against today.
+1. **Measure first.** Built: `pnpm fleetlab --rounds`, and the baseline above.
 2. **The torpedo boat:** a salvo the round the boats are engaged, past the screen as it stands then.
 3. **The escort:** interception, the flank and the pursuit.
 4. **The battleship:** damage within the battle, holding the orbit at round 3, and the standoff.

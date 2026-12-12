@@ -138,6 +138,7 @@ export const CONTEST_ENDS = [
   'stalemate',
 ] as const;
 export const ContestEndSchema = z.enum(CONTEST_ENDS);
+export type ContestEnd = z.infer<typeof ContestEndSchema>;
 
 export const GROUND_ENDS = [
   /** The garrison broke and the world changed hands. */

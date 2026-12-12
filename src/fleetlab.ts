@@ -1,4 +1,5 @@
-import { applyOps, tickTurn } from './domain/reducer.js';
+import { applyOps, tickTurn, type CombatInput } from './domain/reducer.js';
+import type { BattleReport, ContestEnd } from './domain/battle.js';
 import { createSeedState } from './seed/scenario.js';
 import {
   HULL_CLASSES,
@@ -72,6 +73,16 @@ export interface TrialOutcome {
   defenderWeightLeft: number;
   /** Attacker tonnage still afloat anywhere, transports landed as garrison excepted. */
   attackerTonsLeft: number;
+  /**
+   * Attacker combat weight still afloat on the board, the twin of
+   * `defenderWeightLeft`: transports put down as garrison weigh nothing, so a
+   * landing does not read as a loss.
+   */
+  attackerWeightLeft: number;
+  /** How the fight in orbit ended, from the battle report. Null when no battle was fought. */
+  contest: ContestEnd | null;
+  /** How a battle fought in rounds was opened and drawn up, from the report. */
+  tactics: BattleReport['tactics'] | null;
 }
 
 /**
@@ -80,11 +91,15 @@ export interface TrialOutcome {
  * Built once and deep-cloned per trial. Trade routes need hubs and there are
  * none, so `tickTurn` does almost no work beyond the battle itself.
  */
-function buildArena(): WorldState {
+function buildArena(refuge = false): WorldState {
   const full = createSeedState('freeworlds');
   const keep = ['freeworlds', 'ojjul'];
   const origin = full.systems.find((s) => s.id === 'ark-4')!;
   const target = full.systems.find((s) => s.id === 'sek-6')!;
+  // A world of the holder's behind the one attacked, for a fleet that breaks
+  // off to fall back to. Without one a withdrawal has nowhere to go and is
+  // lost whole, which reads as a defeat in a measure of what each side loses.
+  const behind = full.systems.find((s) => s.id === REFUGE)!;
   return WorldStateSchema.parse({
     ...full,
     factions: full.factions
@@ -97,7 +112,10 @@ function buildArena(): WorldState {
     notables: [],
     systems: [
       { ...origin, hyperlaneEdges: [target.id], ships: {}, fleets: [], controllerFactionId: 'freeworlds', regard: {} },
-      { ...target, hyperlaneEdges: [origin.id], ships: {}, fleets: [], controllerFactionId: 'ojjul', regard: {} },
+      { ...target, hyperlaneEdges: refuge ? [origin.id, behind.id] : [origin.id], ships: {}, fleets: [], controllerFactionId: 'ojjul', regard: {} },
+      ...(refuge
+        ? [{ ...behind, hyperlaneEdges: [target.id], ships: {}, fleets: [], controllerFactionId: 'ojjul', regard: {} }]
+        : []),
     ],
     pendingOrders: [],
     treaties: [],
@@ -108,9 +126,11 @@ function buildArena(): WorldState {
   });
 }
 
-const ARENA = buildArena();
 const ORIGIN = 'ark-4';
 const TARGET = 'sek-6';
+const REFUGE = 'sek-5';
+const ARENA = buildArena();
+const ARENA_WITH_REFUGE = buildArena(true);
 
 /** One battle: `attacker` sails against `defender` over a garrison. */
 export function trial(
@@ -127,8 +147,18 @@ export function trial(
    * battles the bots fight, which are single exchanges.
    */
   rounded = false,
+  lab: {
+    /**
+     * Both sides' choices, for a battle fought in rounds (`CombatInput.measure`).
+     * Implies `rounded`.
+     */
+    measure?: CombatInput['measure'];
+    /** Give the holder a world behind this one to fall back to. */
+    refuge?: boolean;
+  } = {},
 ): TrialOutcome {
-  const state = JSON.parse(JSON.stringify(ARENA)) as WorldState;
+  const { measure } = lab;
+  const state = JSON.parse(JSON.stringify(lab.refuge ? ARENA_WITH_REFUGE : ARENA)) as WorldState;
   // The turn is what varies the seeded roll, and it costs nothing to change —
   // unlike ticking forward, which would also move income and garrisons.
   state.turn = turn;
@@ -152,14 +182,21 @@ export function trial(
       originId: ORIGIN, targetId: TARGET, force: attacker,
     },
   ]);
-  if (issued.rejections.length > 0) return { took: false, why: 'other', defenderTonsLeft: 0, defenderWeightLeft: 0, attackerTonsLeft: 0 };
+  if (issued.rejections.length > 0) return { took: false, why: 'other', defenderTonsLeft: 0, defenderWeightLeft: 0, attackerTonsLeft: 0, attackerWeightLeft: 0, contest: null, tactics: null };
 
   // The Rim held still: a random event (item 124) is part of the galaxy this
   // arena strips out, and volunteers or a mutiny landing mid-trial would be
   // noise in a question about which fleet wins.
-  const calm = { randomEvents: false, battleRules: { roundedBattles: rounded } };
-  let r = tickTurn(issued.state, calm);
-  for (let guard = 0; guard < 6 && r.state.pendingOrders.length > 0; guard++) r = tickTurn(r.state, calm);
+  const calm = { randomEvents: false, battleRules: { roundedBattles: rounded || measure !== undefined } };
+  const combat: CombatInput = measure ? { measure } : {};
+  let r = tickTurn(issued.state, calm, combat);
+  let contest: ContestEnd | null = r.report.battles[0]?.end?.contest ?? null;
+  let tactics: BattleReport['tactics'] | null = r.report.battles[0]?.tactics ?? null;
+  for (let guard = 0; guard < 6 && r.state.pendingOrders.length > 0; guard++) {
+    r = tickTurn(r.state, calm, combat);
+    contest ??= r.report.battles[0]?.end?.contest ?? null;
+    tactics ??= r.report.battles[0]?.tactics ?? null;
+  }
 
   const after = r.state.systems.find((s) => s.id === TARGET)!;
   const took = after.controllerFactionId === 'freeworlds';
@@ -177,7 +214,8 @@ export function trial(
     0,
   );
   const attackerTonsLeft = fleetTonsOf(r.state, 'freeworlds');
-  return { took, why, defenderTonsLeft, defenderWeightLeft, attackerTonsLeft };
+  const attackerWeightLeft = r.state.systems.reduce((n, sys) => n + orbitalWeightAt(sys, 'freeworlds'), 0);
+  return { took, why, defenderTonsLeft, defenderWeightLeft, attackerTonsLeft, attackerWeightLeft, contest, tactics };
 }
 
 /**
@@ -310,6 +348,8 @@ export interface TournamentOptions {
   garrisons?: number[];
   turns?: number[];
   ethics?: WarEthic[];
+  /** Fight every battle in rounds, with doctrine's choices on both sides. */
+  rounded?: boolean;
 }
 
 /**
@@ -347,7 +387,7 @@ export function tournamentShard(
       for (const garrison of garrisons) {
         for (const turn of turns) {
           for (const ethic of ethics) {
-            const r = trial(atk[i]!.stack, def[j]!.stack, garrison, turn, ethic);
+            const r = trial(atk[i]!.stack, def[j]!.stack, garrison, turn, ethic, 'stand', opts.rounded ?? false);
             battles += 1;
             const a = atkTally[i]!;
             const d = defTally[j]!;
@@ -455,7 +495,7 @@ export function tournament(opts: TournamentOptions = {}): TournamentResult {
       for (const garrison of garrisons) {
         for (const turn of turns) {
           for (const ethic of ethics) {
-            const r = trial(a.stack, d.stack, garrison, turn, ethic);
+            const r = trial(a.stack, d.stack, garrison, turn, ethic, 'stand', opts.rounded ?? false);
             battles += 1;
             a.trials += 1;
             d.trials += 1;
