@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { BattleOrderRequest } from '../../../src/api/contract.js';
 import { defaultPosition, type Deployment, type Focus, type Position, type Posture } from '../../../src/domain/battle-rounds.js';
-import type { HullClass } from '../../../src/domain/hulls.js';
+import { hullsIn, type HullClass } from '../../../src/domain/hulls.js';
 import { countUnits } from '../../../src/skin/lexicon.js';
 import type { BattleReport, BattleRound, EngagementView } from '../../../src/domain/battle.js';
 import { getFaction, type WorldState } from '../../../src/domain/state.js';
@@ -112,6 +112,10 @@ function Orders({
   const waiting = busy !== null;
   const odds = oddsFor(view);
   const committed = view.side === 'attack' ? view.committed.attack : view.committed.defend;
+  const reserve = (view.side === 'attack' ? view.attackers : view.defenders).reduce(
+    (n, c) => n + hullsIn(c.positions?.reserve ?? {}),
+    0,
+  );
 
   return (
     <section className="battle-panel">
@@ -179,8 +183,8 @@ function Orders({
           <Pick label="Posture" value={posture} choices={postureChoices()} onPick={setPosture} />
           <Pick label="Fire at" value={focus} choices={focusChoices()} onPick={setFocus} />
           <label className="bp-check">
-            <input type="checkbox" checked={committed || commit} disabled={committed} onChange={(e) => setCommit(e.target.checked)} />
-            {committed ? 'Reserve committed' : 'Commit the reserve: it fights from this round'}
+            <input type="checkbox" checked={committed || commit} disabled={committed || reserve === 0} onChange={(e) => setCommit(e.target.checked)} />
+            {committed ? 'Reserve committed' : reserve === 0 ? 'Nothing in reserve' : 'Commit the reserve: it fights from this round'}
           </label>
           {view.mayWithdraw ? (
             <label className="bp-check bp-withdraw">
@@ -194,7 +198,7 @@ function Orders({
             type="button"
             className="bp-go"
             disabled={waiting}
-            onClick={() => onOrder({ battleId: id, round: { posture, focus, commit, withdraw } })}
+            onClick={() => onOrder({ battleId: id, round: { posture, focus, commit: commit && !committed && reserve > 0, withdraw: withdraw && view.mayWithdraw } })}
           >
             {withdraw ? 'Withdraw' : `Fight round ${view.need.round}`}
           </button>
@@ -263,6 +267,7 @@ function Parley({
           >
             {termLabel(t.term, t.price)}
             {!t.open && t.why && <span className="bp-why">{t.why}</span>}
+            {t.open && t.costs && <span className="bp-why">your people will object: {t.costs}</span>}
           </button>
         ))}
       </div>

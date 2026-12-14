@@ -20,6 +20,22 @@ export function buildAdjacency(systems: StarSystem[]): Map<string, Set<string>> 
   return adj;
 }
 
+/** Jumps from one world to every world it can reach, by breadth-first search. */
+export function jumpsFrom(systems: StarSystem[], fromId: string): Map<string, number> {
+  const adj = buildAdjacency(systems);
+  const dist = new Map<string, number>([[fromId, 0]]);
+  const queue = [fromId];
+  for (let i = 0; i < queue.length; i++) {
+    const at = queue[i]!;
+    for (const next of [...(adj.get(at) ?? [])].sort()) {
+      if (dist.has(next)) continue;
+      dist.set(next, dist.get(at)! + 1);
+      queue.push(next);
+    }
+  }
+  return dist;
+}
+
 /**
  * Breadth-first shortest path. Neighbours are visited in sorted order so that
  * ties break identically on every run — replay determinism depends on this.

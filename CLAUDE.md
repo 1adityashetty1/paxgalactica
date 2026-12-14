@@ -7436,8 +7436,8 @@ total, and a cancelled or interrupted movement returns them.
 1. **Fleet battle** — committed force vs the defender's ships in the system.
    Might modifies the exchange and the seeded d20 swings it. A side outmatched
    2:1 **breaks off**, losing 10–35% (derived from the same roll) and falling
-   back — the defender to another world it holds, the attacker one jump down its
-   path. **A surviving defending fleet means no landing happens at all.**
+   back — the defender to the nearest world it holds (its richest anywhere
+   before journal version 44), the attacker one jump down its path. **A surviving defending fleet means no landing happens at all.**
 2. **Ground assault** — only once the orbitals are clear, and only if there is
    lift aboard. Garrisons are dug in and **cannot retreat**, so this resolves
    either way: the world falls, or the landing is thrown back. See "A world is
@@ -7515,6 +7515,31 @@ and those the speaker's own voice is written with, the plain line on
 failure), and `POST /api/battle` takes the term. A
 withdrawal costs nothing, a payment is a transfer, and a surrender is a
 cession with the garrison standing.
+
+**A side that leaves under terms leaves clean** (journal version 44,
+`BattleRules.termsLeaveClean`; adversarial playtest 2026-12-13):
+
+- **A defender paid or talked off the field lands no transports.** The
+  emergency landing still ran after it left, so Meridian, paid 356 to leave
+  Torrek Anchorage, put 36 troops on a world of 9 and kept the hulls as well.
+- **The price is the price asked.** A larger figure was taken up to the
+  treasury and logged as named: an uncapped gift to an enemy. The log says
+  what moved, and the route refuses any other figure.
+- **A compulsion that bars accommodating the payee is charged.** The Vigil's
+  "no accommodation with pirates, smugglers or the Nars" (its
+  `barsPeaceWith`) paid Drajk off the field for nothing. The offer names the
+  line (`ParleyOffer.costs`), and paying charges `COMPULSION_BREACH_DISSENT`.
+- **A defender withdrawing goes to its nearest world**, richest among equals,
+  in every battle. It went to its richest world anywhere, six jumps in one
+  tick. The harness boards do not move.
+
+**A choice the battle would ignore is refused** (`battleOrderRefusal` in
+`session.ts`): a payment other than the price, a class the side does not
+have, a formation with nothing armed engaged, a withdrawal by a side that
+may not withdraw, and committing an empty or spent reserve. The view counts
+the troops aboard at every stop, not only the ground's; a range round says
+which side had boats to fire, or that neither did; and a storming names the
+transports that put the garrison ashore beside those lost breaking it.
 
 **Every battle says how it ended** (`BattleReport.end`): `contest` (uncontested,
 terms, either side withdrew or was destroyed, stalemate), `ground` (taken,

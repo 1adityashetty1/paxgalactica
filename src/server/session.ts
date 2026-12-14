@@ -30,7 +30,8 @@ import { beginEndTurn, closeChannel, finishEndTurn, PendingTurnSchema, writeEpil
 import type { ActionOutcome, PendingTurn, TurnOutcome, TurnPaused } from '../engine/turn.js';
 import type { BattleOrderRequest } from '../api/contract.js';
 import { EngagementViewSchema, plainParley, type EngagementView } from '../domain/battle.js';
-import { ANSWERS, APPROACHES, SideChoicesSchema, type SideChoicesInput } from '../domain/battle-rounds.js';
+import { ANSWERS, APPROACHES, ARMED, deploy, rejoin, SideChoicesSchema, type SideChoicesInput } from '../domain/battle-rounds.js';
+import { HULL_CLASSES, hullsIn, mergeStacks, type ShipStack } from '../domain/hulls.js';
 import { askAdvisor, diplomacyReply, dressRimEvent, parleySpeech, type ChatMessage } from '../model/calls.js';
 import type { RimEventKind } from '../domain/events.js';
 import { effectiveStats, getFaction, ledgerFor, spanOfControl, yardCapacityFor, yardQueueTons } from '../domain/state.js';
@@ -49,7 +50,7 @@ import {
   type Retraction,
 } from '../domain/diplomacy.js';
 import { withinBudget } from '../domain/leverage.js';
-import { say, slugWords } from '../skin/lexicon.js';
+import { say, slugWords, unitWord } from '../skin/lexicon.js';
 
 export type Emit = (event: ServerEvent) => void;
 
@@ -819,35 +820,18 @@ export class GameSession {
     }
     const choices = { ...combat.choices };
     const mine = SideChoicesSchema.parse(choices[view.battleId] ?? {});
+    const refused = battleOrderRefusal(view, order);
+    if (refused) throw new ApiFailure('bad_request', refused);
     const { what, round } = view.need;
-    if (what === 'approach') {
-      if (!order.approach) throw new ApiFailure('bad_request', 'Attack, or stand off.');
-      mine.approach = order.approach;
-    } else if (what === 'parley') {
-      const term = order.parley?.term;
-      const offer = view.terms.find((t) => t.term === term);
-      if (!order.parley || !offer) {
-        throw new ApiFailure('bad_request', `Settle or fight: ${view.terms.filter((t) => t.open).map((t) => t.term).join(', ')}.`);
-      }
-      if (!offer.open) throw new ApiFailure('bad_request', `They will not take that: ${offer.why ?? 'it is not on the table'}.`);
-      if (term === 'pay' && (order.parley.pay ?? offer.price ?? 0) < (offer.price ?? 0)) {
-        throw new ApiFailure('bad_request', `They want ${offer.price} to leave the field.`);
-      }
-      mine.parley = term === 'pay' ? { term, pay: order.parley.pay ?? offer.price } : { term: order.parley.term };
+    if (what === 'approach') mine.approach = order.approach!;
+    else if (what === 'parley') {
+      const offer = view.terms.find((t) => t.term === order.parley!.term)!;
+      mine.parley = offer.term === 'pay' ? { term: 'pay', pay: offer.price } : { term: offer.term };
     } else if (what === 'opening') {
-      const allowed: readonly string[] = view.side === 'attack' ? APPROACHES : ANSWERS;
-      if (!order.opening || !allowed.includes(order.opening)) {
-        throw new ApiFailure('bad_request', `Choose ${view.side === 'attack' ? 'an approach' : 'how to meet it'}: ${allowed.join(', ')}.`);
-      }
-      mine.opening = order.opening;
+      mine.opening = order.opening!;
       if (order.deployment) mine.deployment = order.deployment;
-    } else if (what === 'round') {
-      if (!order.round) throw new ApiFailure('bad_request', `Give the orders for round ${round}.`);
-      mine.rounds = [...mine.rounds.slice(0, round - 1), order.round];
-    } else {
-      if (!order.ground) throw new ApiFailure('bad_request', say`Take the {node}, or hold over it.`);
-      mine.ground = order.ground;
-    }
+    } else if (what === 'round') mine.rounds = [...mine.rounds.slice(0, round - 1), order.round!];
+    else mine.ground = order.ground!;
     choices[view.battleId] = mine;
 
     const turn = campaign.state.turn;
@@ -1296,4 +1280,52 @@ export function whatCameOf(outcome: {
     case 'nothing_agreed':
       return 'carried out';
   }
+}
+
+/**
+ * Why a choice cannot be taken at the battle stop it was sent to, or null.
+ * A choice the battle would silently ignore is refused with why, the way an
+ * out-of-order one is (bughunt 2026-12-13).
+ */
+export function battleOrderRefusal(view: EngagementView, order: BattleOrderRequest): string | null {
+  const { what, round } = view.need;
+  const mySide = view.side === 'attack' ? view.attackers : view.defenders;
+  if (what === 'approach') return order.approach ? null : 'Attack, or stand off.';
+  if (what === 'parley') {
+    const term = order.parley?.term;
+    const offer = view.terms.find((t) => t.term === term);
+    if (!order.parley || !offer) return `Settle or fight: ${view.terms.filter((t) => t.open).map((t) => t.term).join(', ')}.`;
+    if (!offer.open) return `They will not take that: ${offer.why ?? 'it is not on the table'}.`;
+    if (term === 'pay' && (order.parley.pay ?? offer.price ?? 0) !== (offer.price ?? 0)) {
+      return `They take ${offer.price} to leave the field, no less and no more.`;
+    }
+    return null;
+  }
+  if (what === 'opening') {
+    const allowed: readonly string[] = view.side === 'attack' ? APPROACHES : ANSWERS;
+    if (!order.opening || !allowed.includes(order.opening)) {
+      return `Choose ${view.side === 'attack' ? 'an approach' : 'how to meet it'}: ${allowed.join(', ')}.`;
+    }
+    if (order.deployment) {
+      const ours: ShipStack = mySide.reduce((st: ShipStack, c) => mergeStacks(st, c.stack), {});
+      const absent = HULL_CLASSES.filter((h) => order.deployment![h] !== undefined && !(ours[h] ?? 0));
+      if (absent.length > 0) return say`Your {group} has no ${absent.map((h) => unitWord(h, 2)).join(' or ')} here to place.`;
+      const engaged = rejoin({ ...deploy(ours, order.deployment, true), reserve: {} });
+      if (ARMED.some((h) => ours[h] ?? 0) && ARMED.every((h) => !(engaged[h] ?? 0))) {
+        return say`Something armed has to stand in the van, the line or a wing: a {group} all in reserve has nobody to fight round 1.`;
+      }
+    }
+    return null;
+  }
+  if (what === 'round') {
+    if (!order.round) return `Give the orders for round ${round}.`;
+    if (order.round.withdraw && !view.mayWithdraw) return 'Your doctrine does not allow a withdrawal: the round is fought.';
+    if (order.round.commit) {
+      if (view.committed[view.side]) return 'The reserve is already committed.';
+      const reserve = mySide.reduce((n, c) => n + hullsIn(c.positions?.reserve ?? {}), 0);
+      if (reserve === 0) return 'There is nothing in reserve to commit.';
+    }
+    return null;
+  }
+  return order.ground ? null : say`Take the {node}, or hold over it.`;
 }

@@ -225,7 +225,7 @@ import {
   stockAgentLists,
   withNameStock,
 } from './command.js';
-import { jumpsBetween, neighboursOf, positionAlongPath, shortestPath } from './graph.js';
+import { jumpsBetween, jumpsFrom, neighboursOf, positionAlongPath, shortestPath } from './graph.js';
 import {
   MAX_LOAN_CREDITS,
   MAX_LOAN_RENT,
@@ -3766,6 +3766,14 @@ export interface BattleRules {
    * (`docs/design-2026-12-11-classes.md` §1).
    */
   strikeWhenEngaged?: boolean;
+  /**
+   * A side that leaves under terms leaves clean (journal version 44): a
+   * defender paid or talked off the field lands no transports on its way out,
+   * the price paid is the price asked, a defender withdrawing goes to its
+   * nearest world rather than its richest, and paying a power one's own
+   * compulsions bar accommodating is charged as a defiance.
+   */
+  termsLeaveClean?: boolean;
 }
 
 /**
@@ -13795,6 +13803,7 @@ function resolveBattle(
     approachStop = true,
     strikeNeedsTarget = true,
     strikeWhenEngaged = true,
+    termsLeaveClean = true,
   } = rules;
   const target = state.systems.find((s) => s.id === systemId);
   if (!target) {
@@ -14678,9 +14687,20 @@ function resolveBattle(
       lost += hullsIn(present) - hullsIn(escaped);
       const theirFleets = standingShares(target, id);
       setStackAt(target, id, {});
-      const refuge = fleetBases(state, id).find(
-        (x) => x.id !== target.id && x.controllerFactionId === id,
-      );
+      // Its nearest world, richest first among equals (journal version 44).
+      // It was the richest world anywhere, so a fleet breaking off, or paid
+      // off unfought, crossed the map in one tick (bughunt 2026-12-13).
+      const refuge = termsLeaveClean
+        ? (() => {
+            const jumps = jumpsFrom(state.systems, target.id);
+            return state.systems
+              .filter((x) => x.id !== target.id && x.controllerFactionId === id && jumps.has(x.id))
+              .sort(
+                (a, b) =>
+                  jumps.get(a.id)! - jumps.get(b.id)! || b.strategicValue - a.strategicValue || a.id.localeCompare(b.id),
+              )[0];
+          })()
+        : fleetBases(state, id).find((x) => x.id !== target.id && x.controllerFactionId === id);
       if (refuge && hullsIn(escaped) > 0) landAs(refuge, id, escaped, theirFleets);
       // They leave with their own contingent. With nowhere to run they stay in
       // orbit over a world they no longer holds, which is exactly what the
@@ -14818,7 +14838,11 @@ function resolveBattle(
         side === 'attack'
           ? attackEthic !== 'crusading'
           : !(holderEthic === 'crusading' || (holder !== null && refusesToBreakOff(state, holder))),
-      troops: at.troops ?? 0,
+      // Troops aboard the attack, at every stop: it read 0 until the ground
+      // stop while lifters were in the orbit (bughunt 2026-12-13).
+      troops:
+        at.troops ??
+        contingents(at.attack).reduce((n, c) => n + (holding.has(c.factionId) ? 0 : carryOf(c.stack)), 0),
       settled: [],
     };
   };
@@ -14848,10 +14872,21 @@ function resolveBattle(
     // names the power that takes the money, so it is never the payer's line:
     // the Vigil's "will not accept payment to stand down" closed its own offer
     // to pay Meridian out of Torrek Anchorage, bughunt 2026-12-09.)
-    const payLine =
+    const tributeLine =
       enemyLeader && playerSide === 'defend'
         ? linesCrossed(state.factions, [{ kind: 'tribute_paid', actor: player, with: [enemyLeader], opIndex: -1 }], [player])[0]
         : undefined;
+    // A compulsion that bars any accommodation with the payee: the Vigil's
+    // "no accommodation with pirates, smugglers or the Nars" was free to pay
+    // Drajk off the field (journal version 44; bughunt 2026-12-13).
+    const barred =
+      termsLeaveClean && enemyLeader
+        ? state.factions
+            .find((f) => f.id === player)
+            ?.compulsions.find((c) => c.barsPeaceWith?.includes(enemyLeader))
+        : undefined;
+    const payLine: { kind: 'red_line' | 'compulsion'; principle: string } | undefined =
+      tributeLine ?? (barred ? { kind: 'compulsion', principle: barred.text } : undefined);
     const defenderStandsFast = holderEthic === 'crusading' || (holder !== null && refusesToBreakOff(state, holder));
     const surrenderTroops = [...attackShare.entries()].reduce((n, [id, st]) => n + (holding.has(id) ? 0 : carryOf(st)), 0);
     const offers = parleyOffers({
@@ -14867,6 +14902,7 @@ function resolveBattle(
       enemyBreakAt: enemySide === 'defend' && holder !== null ? breakOffRatio(state, holder) : 2,
       playerPurse: state.factions.find((f) => f.id === player)?.credits ?? 0,
       payForbidden: payLine?.kind === 'red_line' ? payLine.principle : null,
+      payCosts: payLine?.kind === 'compulsion' ? payLine.principle : null,
       surrender:
         playerSide === 'attack' && holder !== null && holder !== player && defenders.some(([id]) => id === holder)
           ? {
@@ -14894,7 +14930,11 @@ function resolveBattle(
         }),
     );
     const offer = offers.find((o) => o.term === settled.term);
-    const paid = settled.term === 'pay' ? Math.max(settled.pay ?? 0, offer?.price ?? 0) : 0;
+    // The price asked, and no more: a larger figure named was logged as paid
+    // and was a gift to an enemy past every price (journal version 44).
+    const paid =
+      settled.term !== 'pay' ? 0 : termsLeaveClean ? (offer?.price ?? 0) : Math.max(settled.pay ?? 0, offer?.price ?? 0);
+    let moved = paid;
     if (offer?.open && settled.term !== 'fight') {
       parleySettled = true;
       endState.contest = 'terms';
@@ -14907,6 +14947,7 @@ function resolveBattle(
         const amount = Math.min(paid, payer.credits);
         payer.credits -= amount;
         payee.credits += amount;
+        if (termsLeaveClean) moved = amount;
         if (payLine?.kind === 'compulsion') chargeCompulsion(state, player, `paid ${enemyName} to leave the field`, payLine.principle);
       }
       // Who leaves the field. Nobody has fired, so nobody is bled.
@@ -14914,7 +14955,7 @@ function resolveBattle(
       const leaving: 'attack' | 'defend' = enemyLeaves ? enemySide : playerSide;
       const said =
         settled.term === 'pay'
-          ? `${playerName} pays ${enemyName} ${paid} to leave the field over ${target.name} before a shot is fired.`
+          ? `${playerName} pays ${enemyName} ${moved} to leave the field over ${target.name} before a shot is fired.`
           : settled.term === 'surrender'
             ? say`${enemyName} gives ${target.name} up to ${playerName} before a shot is fired; its garrison of ${target.garrison} stands down and its {groups} withdraw.`
             : leaving === 'attack'
@@ -15070,7 +15111,10 @@ function resolveBattle(
   // paragraph describes is "the transports are about to be irrelevant either
   // way", and with nothing coming ashore there is no window and no decision.
   const inboundLift = [...attackShare.entries()].reduce((n, [id, st]) => n + (holding.has(id) ? 0 : (st.lifter ?? 0)), 0);
-  if (holder !== null && (inboundLift > 0 || !landingNeedsLift)) {
+  // Not by a defender that has just left the field under terms: its
+  // transports went with it (journal version 44). They landed as well, so a
+  // defender paid to leave put 36 troops on a world of 9 and kept the hulls.
+  if (holder !== null && (inboundLift > 0 || !landingNeedsLift) && !(termsLeaveClean && parleySettled)) {
     const held = defenders.find(([id]) => id === holder);
     const committed = held?.[1].lifter ?? 0;
     if (committed > 0) {
@@ -15205,7 +15249,13 @@ function resolveBattle(
       const dLost = hullsOf(rec.before.defend) - hullsOf(rec.after.defend);
       const said =
         rec.kind === 'range'
-          ? say`Round ${rec.round} over ${target.name}, at range: {munitions} on both sides; ${coalition} ${verb('loses', 'lose')} ${ships(aLost)}, the defenders lose ${dLost}.`
+          ? (rec.attackFire > 0 && rec.defendFire > 0
+              ? say`Round ${rec.round} over ${target.name}, at range: {munitions} on both sides; ${coalition} ${verb('loses', 'lose')} ${ships(aLost)}, the defenders lose ${dLost}.`
+              : rec.attackFire > 0
+                ? say`Round ${rec.round} over ${target.name}, at range: only the attack has {munitions} to fire; the defenders lose ${dLost}.`
+                : rec.defendFire > 0
+                  ? say`Round ${rec.round} over ${target.name}, at range: only the defence has {munitions} to fire; ${coalition} ${verb('loses', 'lose')} ${ships(aLost)}.`
+                  : say`Round ${rec.round} over ${target.name}, at range: neither side has {munitions} to fire, and the lines do not close.`)
           : rec.kind === 'exchange'
             ? rec.strike
               ? say`Round ${rec.round} over ${target.name}, {munitions} running in first: ${coalition} ${verb('loses', 'lose')} ${ships(aLost)}, the defenders lose ${dLost}.`
@@ -15685,12 +15735,14 @@ function resolveBattle(
     // simpler, to a two-class `battleship:30 lifter:40` tied with the mixed
     // fleet at 69%.
     let spent = Math.ceil(target.garrison / LIFTER_CARRY);
+    let ashore = 0;
     for (const [id, st] of attackShare) {
       if (spent <= 0) break;
       const take = Math.min(spent, st.lifter ?? 0);
       if (take <= 0) continue;
       attackShare.set(id, subtractStack(st, { lifter: take }));
       spent -= take;
+      ashore += take;
     }
     for (const [id, st] of attackShare) land(id, st);
     // The residence falls with the world. Read off the battle's own roll, so
@@ -15698,7 +15750,7 @@ function resolveBattle(
     if (takesHostages && holder !== null && holder !== owner && hostageTaken(roll)) {
       takeHostage(state, owner, holder, target, say`taken when the {node} was stormed`);
     }
-    const note = say`${notes.join(' ')} ${coalition} ${verb('storms', 'storm')} ${target.name}, breaking a garrison of ${garrison} for ${lifterLosses} {lift_unit}${lifterLosses === 1 ? '' : 's'}; ${nameOf(owner)} takes possession with ${target.garrison} troop${target.garrison === 1 ? '' : 's'} ashore.`.trim();
+    const note = say`${notes.join(' ')} ${coalition} ${verb('storms', 'storm')} ${target.name}, breaking a garrison of ${garrison} for ${lifterLosses} {lift_unit}${lifterLosses === 1 ? '' : 's'}; ${nameOf(owner)} takes possession with ${target.garrison} troop${target.garrison === 1 ? '' : 's'} ashore${ashore > 0 ? say`, spending ${ashore} more {lift_unit}${ashore === 1 ? '' : 's'} to put them there` : ''}.`.trim();
     logEvent(state, 'order', note, owner);
     endState.ground = 'taken';
     ground('world_taken', note);

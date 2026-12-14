@@ -18,7 +18,7 @@ import { SideChoicesSchema } from '../domain/battle-rounds.js';
  */
 
 /** Bumped when a change would otherwise make an older journal replay differently. */
-export const JOURNAL_VERSION = 43;
+export const JOURNAL_VERSION = 44;
 
 export const JournalEntrySchema = z.discriminatedUnion('kind', [
   z.object({
@@ -139,6 +139,7 @@ export const JournalVersionSchema = z.union([
   z.literal(41),
   z.literal(42),
   z.literal(43),
+  z.literal(44),
 ]);
 
 export const JournalSchema = z.object({
@@ -510,6 +511,10 @@ export function replay(
       // In a battle fought in rounds, the boats fired before the fleets
       // closed, and again in a standoff's range round.
       strikeWhenEngaged: parsed.version >= 43,
+      // A side leaving under terms landed its transports as it left, paid
+      // whatever figure was named, fled to its richest world, and a power
+      // barred from accommodating the payee paid nothing in dissent.
+      termsLeaveClean: parsed.version >= 44,
     },
   };
 

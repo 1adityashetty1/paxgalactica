@@ -99,6 +99,8 @@ export const ParleyOfferSchema = z.object({
   price: z.number().int().min(0).optional(),
   /** Why a closed term is closed, in a sentence. */
   why: z.string().optional(),
+  /** For an open term: the compulsion of the player's own it defies, which dissent will be charged for. */
+  costs: z.string().optional(),
 });
 export type ParleyOffer = z.infer<typeof ParleyOfferSchema>;
 
@@ -741,6 +743,8 @@ export interface ParleyInput {
   playerPurse: number;
   /** A line of the player's own forbids paying for peace. */
   payForbidden: string | null;
+  /** A compulsion of the player's own that paying defies, charged in dissent. */
+  payCosts?: string | null;
   /** Only when the player attacks a world the other side holds. */
   surrender: null | {
     troops: number;
@@ -782,7 +786,7 @@ export function parleyOffers(p: ParleyInput): ParleyOffer[] {
         ? { term: 'pay', open: false, price, why: `your own line forbids it: ${p.payForbidden}` }
         : p.playerPurse < price
           ? { term: 'pay', open: false, price, why: `they want ${price}, and the treasury holds ${p.playerPurse}` }
-          : { term: 'pay', open: true, price },
+          : { term: 'pay', open: true, price, ...(p.payCosts ? { costs: p.payCosts } : {}) },
   );
   if (p.side === 'attack' && p.surrender) {
     const s = p.surrender;
