@@ -19,6 +19,10 @@ still under way has not arrived, walls still going up have not risen. Rewrite
 any sentence that has it done already into one in which it has been set in
 motion. If the draft is right in every other way, change only the tense.
 
+**Names are facts too.** A `NAMED` line names a world or a person the draft
+puts in this act who has no part in it, or a route the act does not take. Tell
+the act without them, or with the route the line gives; leave everything else.
+
 - **Keep the draft's voice and what it got right.** Rewrite only what the acts
   and notes contradict, and say plainly what did not happen.
 - **Add no facts.** Every number you write must appear in the acts or the

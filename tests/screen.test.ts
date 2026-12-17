@@ -16,6 +16,9 @@ import {
 } from '../src/domain/hulls.js';
 import { addShipsAt, hullsAt, stackAt, type WorldState } from '../src/domain/state.js';
 
+/** These pin the single exchange: the rule for every battle the player is not in. */
+const ONE_EXCHANGE = { battleRules: { roundedBattles: false } };
+
 const fresh = (): WorldState => createSeedState('freeworlds');
 const sys = (s: WorldState, id: string) => s.systems.find((x) => x.id === id)!;
 const fac = (s: WorldState, id: string) => s.factions.find((x) => x.id === id)!;
@@ -42,8 +45,8 @@ function fight(att: ShipStack, def: ShipStack, garrison = 1, target = 'sek-6') {
     },
   ]);
   expect(issued.rejections).toHaveLength(0);
-  let r = tickTurn(issued.state);
-  while (r.state.pendingOrders.some((o) => o.id === 'ord-0-0')) r = tickTurn(r.state);
+  let r = tickTurn(issued.state, ONE_EXCHANGE);
+  while (r.state.pendingOrders.some((o) => o.id === 'ord-0-0')) r = tickTurn(r.state, ONE_EXCHANGE);
   return r;
 }
 
@@ -337,8 +340,8 @@ describe('the exchange reads the roll the same way for both sides', () => {
         originId: 'ark-3', targetId: 'sek-6', force: { battleship: 16 },
       },
     ]);
-    let r = tickTurn(issued.state);
-    while (r.state.pendingOrders.some((o) => o.id === 'ord-0-0')) r = tickTurn(r.state);
+    let r = tickTurn(issued.state, ONE_EXCHANGE);
+    while (r.state.pendingOrders.some((o) => o.id === 'ord-0-0')) r = tickTurn(r.state, ONE_EXCHANGE);
     expect(r.notes.join(' ')).toMatch(/Fleets engage|driven off|breaks off/);
     expect(hullsAt(sys(r.state, 'sek-6'), 'vigil')).toBeLessThan(12);
     expect(t.controllerFactionId).toBe('vigil'); // the fixture is untouched
@@ -369,8 +372,8 @@ describe('a defender chooses whether to break off', () => {
       op: 'issue_order', factionId: 'freeworlds', type: 'fleet_movement',
       originId: 'ark-3', targetId: 'sek-6', force: { battleship: 60, lifter: 4 },
     }], 'model', 'freeworlds');
-    let r = tickTurn(out.state);
-    while (r.state.pendingOrders.some((o) => o.id === 'ord-0-0')) r = tickTurn(r.state);
+    let r = tickTurn(out.state, ONE_EXCHANGE);
+    while (r.state.pendingOrders.some((o) => o.id === 'ord-0-0')) r = tickTurn(r.state, ONE_EXCHANGE);
     return r.notes.join(' ');
   };
 
@@ -421,8 +424,8 @@ describe('a defender chooses whether to break off', () => {
       op: 'issue_order', factionId: 'freeworlds', type: 'fleet_movement',
       originId: 'ark-3', targetId: 'sek-6', force: { battleship: 30, lifter: 4 },
     }], 'model', 'freeworlds');
-    let r = tickTurn(out.state);
-    while (r.state.pendingOrders.some((o) => o.id === 'ord-0-0')) r = tickTurn(r.state);
+    let r = tickTurn(out.state, ONE_EXCHANGE);
+    while (r.state.pendingOrders.some((o) => o.id === 'ord-0-0')) r = tickTurn(r.state, ONE_EXCHANGE);
     expect(r.notes.join(' ')).not.toMatch(/breaks off/);
   });
 });

@@ -17,6 +17,7 @@ export type ScreenMode =
   | 'title'
   | 'loading'
   | 'ended'
+  | 'combat'
   | 'channel'
   | 'busy'
   | 'declaring';
@@ -34,6 +35,8 @@ export interface ScreenFlags {
   channel: string | null;
   /** What the server is doing, while a call is in flight. */
   busy: string | null;
+  /** A battle of the player's is waiting on them, or its ending is still up. Absent: none. */
+  combat?: boolean;
 }
 
 /** In priority order: a fatal error, then who pays, then what to play, then the campaign's own state. */
@@ -46,6 +49,9 @@ export function screenMode(f: ScreenFlags): ScreenMode {
   if (!f.hasView) return 'loading';
   // The ending outranks a channel: there is nobody left to talk to.
   if (f.ended) return 'ended';
+  // A battle outranks a call in flight: the call is the battle's own, and the
+  // screen stays on it while the next choice is worked out.
+  if (f.combat) return 'combat';
   if (f.busy !== null) return 'busy';
   if (f.channel !== null) return 'channel';
   return 'declaring';
@@ -69,7 +75,9 @@ export function commandControls(
   const placeholder =
     mode === 'ended'
       ? 'The campaign has ended — save it, or start another from the main menu'
-      : mode === 'busy'
+      : mode === 'combat'
+        ? 'A battle is waiting on your orders'
+        : mode === 'busy'
         ? 'Working…'
         : mode === 'channel'
           ? 'Close the channel to declare actions'
@@ -81,7 +89,9 @@ export function commandControls(
       ? 'The campaign has ended'
       : mode === 'channel'
         ? 'Close the channel first'
-        : confirmEnd
+        : mode === 'combat'
+          ? 'Settle the battle first'
+          : confirmEnd
           ? 'Press again to end the turn with actions unspent'
           : 'Land everything declared';
   return {

@@ -23,6 +23,9 @@ import {
 import type { OpInput } from '../src/domain/ops.js';
 import type { Treaty, TreatyType } from '../src/domain/diplomacy.js';
 
+/** These pin the single exchange: the rule for every battle the player is not in. */
+const ONE_EXCHANGE = { battleRules: { roundedBattles: false } };
+
 /**
  * Trade is the first part of this game's economy that is a *network* rather
  * than a per-system number, so what these tests mostly guard is that value is
@@ -71,10 +74,10 @@ function pact(type: TreatyType, parties: [string, string], pledged: Record<strin
 
 /** Run an order to completion, however many turns it needs. */
 function untilArrived(state: WorldState) {
-  let r = tickTurn(state);
+  let r = tickTurn(state, ONE_EXCHANGE);
   let guard = 0;
   while (r.state.pendingOrders.some((o) => o.type === 'fleet_movement') && guard++ < 12) {
-    r = tickTurn(r.state);
+    r = tickTurn(r.state, ONE_EXCHANGE);
   }
   return r;
 }
@@ -295,7 +298,7 @@ describe('blockade', () => {
       },
     ]);
     expect(issued.rejections).toHaveLength(0);
-    return tickTurn(issued.state).state;
+    return tickTurn(issued.state, ONE_EXCHANGE).state;
   };
 
   it('cannot be declared without a fleet on station', () => {
@@ -343,14 +346,14 @@ describe('blockade', () => {
   it('costs the blockader standing with everyone it strangles', () => {
     const before = fac(fresh(), 'ojjul').disposition['vigil'] ?? 0;
     const state = blockading('vigil', 'ilv-2', 'tor-3');
-    const after = tickTurn(state).state;
+    const after = tickTurn(state, ONE_EXCHANGE).state;
     expect(fac(after, 'ojjul').disposition['vigil']).toBeLessThan(before);
   });
 
   it('ends the moment the blockading fleet is gone', () => {
     const state = blockading('vigil', 'ilv-2', 'tor-3');
     setShipsAt(sys(state, 'ilv-2'), 'vigil', 0);
-    const res = tickTurn(state);
+    const res = tickTurn(state, ONE_EXCHANGE);
     expect(res.state.pendingOrders.filter((o) => o.type === 'blockade')).toHaveLength(0);
     expect(res.notes.join(' ')).toMatch(/no longer has ships/);
   });
@@ -367,7 +370,7 @@ describe('commerce raiding', () => {
       },
     ]);
     expect(issued.rejections).toHaveLength(0);
-    return tickTurn(issued.state).state;
+    return tickTurn(issued.state, ONE_EXCHANGE).state;
   };
 
   it('needs a squadron within one jump, but not in the system itself', () => {
@@ -443,9 +446,9 @@ describe('commerce raiding', () => {
   it('costs the raider standing with its victim, every turn', () => {
     let state = raiding();
     const first = fac(state, 'ojjul').disposition['drajk'] ?? 0;
-    state = tickTurn(state).state;
+    state = tickTurn(state, ONE_EXCHANGE).state;
     const second = fac(state, 'ojjul').disposition['drajk'] ?? 0;
-    state = tickTurn(state).state;
+    state = tickTurn(state, ONE_EXCHANGE).state;
     expect(second).toBeLessThan(first);
     expect(fac(state, 'ojjul').disposition['drajk']).toBeLessThan(second);
   });
@@ -478,8 +481,8 @@ describe('commerce raiding', () => {
           originId: from, targetId: at, durationTurns: 5, label: 'raid',
         },
       ]).state;
-      s2 = tickTurn(s2).state;
-      s2 = tickTurn(s2).state;
+      s2 = tickTurn(s2, ONE_EXCHANGE).state;
+      s2 = tickTurn(s2, ONE_EXCHANGE).state;
       return s2;
     };
 
@@ -499,7 +502,7 @@ describe('commerce raiding', () => {
   it('ends when the raiding squadron is destroyed', () => {
     const state = voskUnaligned(raiding());
     setShipsAt(sys(state, 'ilv-3'), 'drajk', 0);
-    expect(tickTurn(state).state.pendingOrders.filter((o) => o.type === 'commerce_raiding')).toHaveLength(0);
+    expect(tickTurn(state, ONE_EXCHANGE).state.pendingOrders.filter((o) => o.type === 'commerce_raiding')).toHaveLength(0);
   });
 });
 
@@ -651,7 +654,7 @@ describe('trade stays deterministic', () => {
           originId: 'tor-3', targetId: 'ilv-2', durationTurns: 5, label: 'blockade',
         },
       ]).state;
-      for (let i = 0; i < 4; i++) state = tickTurn(state).state;
+      for (let i = 0; i < 4; i++) state = tickTurn(state, ONE_EXCHANGE).state;
       return state;
     };
     expect(JSON.stringify(build())).toBe(JSON.stringify(build()));
@@ -872,7 +875,7 @@ describe('the defection agent mission', () => {
     const ojjulBefore = state.systems.reduce((n, s) => n + (hullsAt(s, 'ojjul')), 0);
     const drajkBefore = state.systems.reduce((n, s) => n + (hullsAt(s, 'drajk')), 0);
 
-    const after = tickTurn(state).state;
+    const after = tickTurn(state, ONE_EXCHANGE).state;
     const ojjulAfter = after.systems.reduce((n, s) => n + (hullsAt(s, 'ojjul')), 0);
     const drajkAfter = after.systems.reduce((n, s) => n + (hullsAt(s, 'drajk')), 0);
 
@@ -884,7 +887,7 @@ describe('the defection agent mission', () => {
     const { state } = withAgent(4);
     const limit = subornLimit(state, 'drajk', 'ojjul');
     const before = state.systems.reduce((n, s) => n + (hullsAt(s, 'ojjul')), 0);
-    const after = tickTurn(state).state;
+    const after = tickTurn(state, ONE_EXCHANGE).state;
     expect(before - after.systems.reduce((n, s) => n + (hullsAt(s, 'ojjul')), 0)).toBeLessThanOrEqual(limit);
   });
 
@@ -896,8 +899,8 @@ describe('the defection agent mission', () => {
     const { state } = withAgent(2);
     const control = fresh('drajk');
 
-    const after = tickTurn(state).state;
-    const withoutAgent = tickTurn(control).state;
+    const after = tickTurn(state, ONE_EXCHANGE).state;
+    const withoutAgent = tickTurn(control, ONE_EXCHANGE).state;
 
     expect(fac(after, 'drajk').credits).toBeLessThan(fac(withoutAgent, 'drajk').credits);
   });
@@ -905,7 +908,7 @@ describe('the defection agent mission', () => {
   it('finds no takers against a resolute power', () => {
     const { state } = withAgent(3, 'vigil', 'tor-3');
     const before = state.systems.reduce((n, s) => n + (hullsAt(s, 'vigil')), 0);
-    const res = tickTurn(state);
+    const res = tickTurn(state, ONE_EXCHANGE);
     expect(res.state.systems.reduce((n, s) => n + (hullsAt(s, 'vigil')), 0)).toBe(before);
     expect(res.state.eventLog.some((e) => /find no takers/.test(e.text))).toBe(true);
   });
@@ -913,7 +916,7 @@ describe('the defection agent mission', () => {
   it('is a humiliation the victim remembers', () => {
     const { state } = withAgent(2);
     const before = fac(state, 'ojjul').disposition['drajk'] ?? 0;
-    expect(fac(tickTurn(state).state, 'ojjul').disposition['drajk']).toBeLessThan(before);
+    expect(fac(tickTurn(state, ONE_EXCHANGE).state, 'ojjul').disposition['drajk']).toBeLessThan(before);
   });
 });
 
@@ -1074,7 +1077,7 @@ describe('suborning is statecraft, not combat', () => {
       targetCommanderId: null, name: '', operations: 0, timesCaught: 0,
     });
     const beforeAgent = disp(withAgent, 'ojjul', 'drajk');
-    const ticked = tickTurn(withAgent).state;
+    const ticked = tickTurn(withAgent, ONE_EXCHANGE).state;
     const turned = totalShips(withAgent, 'ojjul') - totalShips(ticked, 'ojjul');
     const perHullAgent = (beforeAgent - disp(ticked, 'ojjul', 'drajk')) / turned;
 
@@ -1389,7 +1392,7 @@ describe('tolls are charged by policy', () => {
       meridian: staged.factions.find((f) => f.id === 'meridian')!.disposition.drajk ?? 0,
       vigil: staged.factions.find((f) => f.id === 'vigil')!.disposition.drajk ?? 0,
     };
-    const after = tickTurn(staged).state;
+    const after = tickTurn(staged, ONE_EXCHANGE).state;
     const m = after.factions.find((f) => f.id === 'meridian')!.disposition.drajk ?? 0;
     const v = after.factions.find((f) => f.id === 'vigil')!.disposition.drajk ?? 0;
     expect(m).toBeLessThan(before.meridian);

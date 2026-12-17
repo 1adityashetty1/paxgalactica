@@ -16,10 +16,11 @@ const declare = (s: ReturnType<typeof seed>, ops: unknown[]) => applyOps(s, ops,
 
 describe('the reducer reports the acts a batch commits', () => {
   it('a blockade, a raid and an invasion', () => {
-    const r = declare(seed(), [
+    // A reaction's: the player's own declared move is read on arrival instead.
+    const r = applyOps(seed(), [
       { op: 'blockade', factionId: 'meridian', systemId: 'tor-1' },
       { op: 'move', factionId: 'meridian', originId: 'tor-1', targetId: 'tor-2', force: { battleship: 4, lifter: 2 } },
-    ]);
+    ], 'model', 'meridian', true, {}, 'reaction');
     expect(r.rejections).toEqual([]);
     expect(r.acts.map((a) => a.kind)).toEqual(['blockade_ordered', 'invasion_launched']);
     expect(r.acts[1]).toMatchObject({ actor: 'meridian', with: ['vigil'], opIndex: 1 });

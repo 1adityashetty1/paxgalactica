@@ -26,9 +26,13 @@ import {
   type StagedBinding,
 } from '../engine/campaign.js';
 import { FileCampaignStore, type CampaignStore } from '../engine/store.js';
-import { closeChannel, endTurn, writeEpilogue, submitAction } from '../engine/turn.js';
-import type { ActionOutcome } from '../engine/turn.js';
-import { askAdvisor, diplomacyReply, dressRimEvent, type ChatMessage } from '../model/calls.js';
+import { beginEndTurn, closeChannel, finishEndTurn, PendingTurnSchema, writeEpilogue, submitAction } from '../engine/turn.js';
+import type { ActionOutcome, PendingTurn, TurnOutcome, TurnPaused } from '../engine/turn.js';
+import type { BattleOrderRequest } from '../api/contract.js';
+import { EngagementViewSchema, plainParley, type EngagementView } from '../domain/battle.js';
+import { ANSWERS, APPROACHES, ARMED, deploy, rejoin, SideChoicesSchema, type SideChoicesInput } from '../domain/battle-rounds.js';
+import { HULL_CLASSES, hullsIn, mergeStacks, type ShipStack } from '../domain/hulls.js';
+import { askAdvisor, diplomacyReply, dressRimEvent, parleySpeech, type ChatMessage } from '../model/calls.js';
 import type { RimEventKind } from '../domain/events.js';
 import { effectiveStats, getFaction, ledgerFor, spanOfControl, yardCapacityFor, yardQueueTons } from '../domain/state.js';
 import { playableFactions } from '../seed/scenario.js';
@@ -46,7 +50,7 @@ import {
   type Retraction,
 } from '../domain/diplomacy.js';
 import { withinBudget } from '../domain/leverage.js';
-import { say, slugWords } from '../skin/lexicon.js';
+import { say, slugWords, unitWord } from '../skin/lexicon.js';
 
 export type Emit = (event: ServerEvent) => void;
 
@@ -67,6 +71,21 @@ const ChannelSchema = z.object({
   budget: z.object({ budget: z.number(), given: z.number(), over: z.array(z.string()) }),
   blockers: z.array(z.object({ concession: z.string(), principle: z.string() })),
 });
+
+/**
+ * A turn stopped at one of the player's battles
+ * (`docs/design-2026-12-07-combat.md` §5). The journal already holds what was
+ * declared and what the powers did in answer; time has not passed. Each choice
+ * is added here and the tick run again from the same committed world.
+ */
+export const CombatSchema = z.object({
+  pending: PendingTurnSchema,
+  /** The player's choices so far, by battle id. */
+  choices: z.record(z.string(), SideChoicesSchema),
+  /** Where the battle stands now: what the next choice answers. */
+  view: EngagementViewSchema,
+});
+export type Combat = z.infer<typeof CombatSchema>;
 
 /**
  * The turn in progress — everything a session holds that the journal does
@@ -110,6 +129,8 @@ export const SessionSnapshotSchema = z.object({
    * turn, and urged it again. Not world state; it ends with the turn.
    */
   thisTurn: z.object({ turn: z.number().int(), lines: z.array(z.string()) }).nullable().default(null),
+  /** A turn stopped at one of the player's battles — see `CombatSchema`. */
+  combat: CombatSchema.nullable().default(null),
 });
 export type SessionSnapshot = z.infer<typeof SessionSnapshotSchema>;
 
@@ -182,6 +203,9 @@ export class GameSession {
    */
   private epilogue: EpilogueView | null = null;
 
+  /** A turn stopped at one of the player's battles, or null. */
+  private combat: Combat | null = null;
+
   /**
    * Guards against overlapping model calls. The staging model assumes ordered
    * declarations, and two resolutions racing would interleave their ops
@@ -222,6 +246,12 @@ export class GameSession {
    */
   private requirePlayable(): Campaign {
     const campaign = this.require();
+    if (this.combat) {
+      throw new ApiFailure(
+        'conflict',
+        `The turn is stopped at the battle over ${this.combat.view.siteName}. Fight it out first.`,
+      );
+    }
     if (campaign.isOver) {
       throw new ApiFailure(
         'conflict',
@@ -359,6 +389,7 @@ export class GameSession {
       maxTurns: campaign.maxTurns,
       sandboxEvent: campaign.sandboxEvent,
       epilogue: this.epilogue,
+      combat: this.combat?.view ?? null,
       spend: { usd: stats.costUsd, capUsd: spendCap() },
     };
   }
@@ -437,6 +468,7 @@ export class GameSession {
       actionSeq: this.actionSeq,
       lastCounsel: this.lastCounsel,
       thisTurn: this.thisTurn,
+      combat: this.combat,
     };
   }
 
@@ -454,6 +486,7 @@ export class GameSession {
     this.actionSeq = snapshot.actionSeq;
     this.lastCounsel = snapshot.lastCounsel ?? null;
     this.thisTurn = snapshot.thisTurn ?? null;
+    this.combat = snapshot.combat ?? null;
   }
 
   /** The turn in progress, for a save archive. */
@@ -519,6 +552,8 @@ export class GameSession {
     this.campaign = Campaign.start(factionId, saveAs, this.store, maxTurns, sandboxEvent);
     this.traceTo(saveAs);
     this.channel = null;
+    // A battle waits inside one campaign's turn; another campaign starts clear of it.
+    this.combat = null;
     this.lastBriefing = null;
     this.epilogue = null;
     await this.campaign.save();
@@ -535,6 +570,7 @@ export class GameSession {
     this.campaign = loaded;
     this.traceTo(name);
     this.channel = null;
+    this.combat = null;
     // A finished campaign reloads finished. The narration is cached in the
     // save rather than regenerated, because it is a model call and a player
     // reopening their own ending should not pay for it twice — nor read a
@@ -561,6 +597,12 @@ export class GameSession {
    */
   exportArchive(): { filename: string; bytes: Uint8Array; stagedLost: number } {
     const campaign = this.require();
+    // A turn stopped at a battle has journaled its reactions and not its tick,
+    // and `pnpm resume` reads only the journal: it would end the turn again
+    // and ask the powers twice. Saved before or after the battle, never in it.
+    if (this.combat) {
+      throw new ApiFailure('conflict', `Finish the battle over ${this.combat.view.siteName} before saving.`);
+    }
     const now = Date.now();
     return {
       filename: archiveFilename(campaign.name, now),
@@ -728,7 +770,12 @@ export class GameSession {
     };
   }
 
-  async endTurn(): Promise<TurnOutcomeResponse> {
+  /**
+   * End the turn. With `fight`, the turn stops at each battle the player
+   * commands and waits for `battle`; without it, those battles are fought by
+   * the player's doctrine, as every battle was before the battle screen.
+   */
+  async endTurn(fight = false): Promise<TurnOutcomeResponse> {
     const campaign = this.requirePlayable();
     if (this.openChannel) {
       throw new ApiFailure(
@@ -741,39 +788,141 @@ export class GameSession {
     // one end-of-turn is stamped with the same turn, including the save and
     // the epilogue that run after the tick.
     const turn = campaign.state.turn;
-    const { outcome, costUsd, briefing } = await this.traced('end_turn', async () => {
-      const outcome = await this.exclusive(say`The {map_alt} turns`, () =>
-        endTurn(campaign, (reaction) => {
+    return this.traced('end_turn', async () => {
+      const done = await this.exclusive(say`The {map_alt} turns`, async () => {
+        const pending = await beginEndTurn(campaign, (reaction) => {
           // Pushed as it is written, not with the other two at the end. The
           // board moves with it, and the progress line names the power that is
           // answering rather than sitting on one label for a minute.
           this.emit({ type: 'reaction', reaction });
           this.pushState();
           this.emit({ type: 'progress', label: `${reaction.factionName} answers`, busy: true });
+        });
+        return finishEndTurn(campaign, pending, {}, fight);
+      });
+      return this.landOrPause(campaign, turn, done, {});
+    });
+  }
+
+  /**
+   * One choice in the battle the turn stopped at. The tick is run again from
+   * the same committed world with every choice so far, and either stops at the
+   * next one or lands the turn.
+   */
+  async battle(order: BattleOrderRequest): Promise<TurnOutcomeResponse> {
+    const campaign = this.require();
+    const combat = this.combat;
+    if (!combat) throw new ApiFailure('conflict', 'No battle is waiting on you.');
+    if (this.isBusy) throw new ApiFailure('conflict', `Busy: ${this.busyLabel}.`);
+    const { view } = combat;
+    if (order.battleId !== view.battleId) {
+      throw new ApiFailure('bad_request', `The battle waiting is ${view.battleId}, not ${order.battleId}.`);
+    }
+    const choices = { ...combat.choices };
+    const mine = SideChoicesSchema.parse(choices[view.battleId] ?? {});
+    const refused = battleOrderRefusal(view, order);
+    if (refused) throw new ApiFailure('bad_request', refused);
+    const { what, round } = view.need;
+    if (what === 'approach') mine.approach = order.approach!;
+    else if (what === 'parley') {
+      const offer = view.terms.find((t) => t.term === order.parley!.term)!;
+      mine.parley = offer.term === 'pay' ? { term: 'pay', pay: offer.price } : { term: offer.term };
+    } else if (what === 'opening') {
+      mine.opening = order.opening!;
+      if (order.deployment) mine.deployment = order.deployment;
+    } else if (what === 'round') mine.rounds = [...mine.rounds.slice(0, round - 1), order.round!];
+    else mine.ground = order.ground!;
+    choices[view.battleId] = mine;
+
+    const turn = campaign.state.turn;
+    return this.traced('end_turn', async () => {
+      const done = await this.exclusive('Battle', () => finishEndTurn(campaign, combat.pending as PendingTurn, choices, true));
+      return this.landOrPause(campaign, turn, done, choices);
+    });
+  }
+
+  /**
+   * What the other side says at the parley: its own voice where the model
+   * answers and keeps to the plain line's numbers, the plain line otherwise.
+   */
+  private async parleyWords(campaign: Campaign, view: EngagementView): Promise<{ speech: string; costUsd: number }> {
+    const plain = plainParley(view);
+    const faction = campaign.state.factions.find((f) => f.id === view.speakerFactionId);
+    if (!faction || !view.speaker) return { speech: plain, costUsd: 0 };
+    try {
+      const said = await this.exclusive(`${view.speaker} speaks`, () =>
+        parleySpeech(faction, view.speaker!, view.siteName, plain, view.terms, {
+          // The speaker is on the other side from the player.
+          side: view.side === 'attack' ? 'defend' : 'attack',
+          holder: view.holder ? (campaign.state.factions.find((f) => f.id === view.holder)?.name ?? null) : null,
+          facing: campaign.state.factions.find((f) => f.id === campaign.state.playerFactionId)?.name ?? 'the other side',
         }),
       );
-      const briefing = buildBriefing(campaign.state, outcome.report);
-      this.lastBriefing = briefing;
-      this.dressEvents(briefing);
+      return { speech: said.speech ?? plain, costUsd: said.costUsd };
+    } catch {
+      return { speech: plain, costUsd: 0 };
+    }
+  }
 
-      // Time ran out on this turn. The ending is written once, here, and cached
-      // on the campaign — never regenerated, so reopening a finished campaign
-      // shows the ending the player was actually given.
-      let costUsd = outcome.costUsd;
-      if (campaign.isOver && this.epilogue === null) {
-        const written = await span('epilogue', { turn, phase: 'epilogue' }, () =>
-          this.exclusive(say`{Map} settles`, () => writeEpilogue(campaign)),
-        );
-        this.epilogue = written.view;
-        campaign.epilogue = written.view;
-        costUsd += written.costUsd;
+  /**
+   * After the tick was tried: hold the battle it stopped at, or land the turn —
+   * the briefing, the ending if time has run out, and the save.
+   */
+  private async landOrPause(
+    campaign: Campaign,
+    turn: number,
+    done: TurnOutcome | TurnPaused,
+    choices: Record<string, SideChoicesInput>,
+  ): Promise<TurnOutcomeResponse> {
+    if ('paused' in done) {
+      const first = this.combat === null;
+      let speechCost = 0;
+      if (done.paused.need.what === 'parley') {
+        const said = await this.parleyWords(campaign, done.paused);
+        done.paused.speech = said.speech;
+        speechCost = said.costUsd;
       }
+      // What was said before the battle is told once, with the first stop;
+      // the turn's own lines come with the call that lands it.
+      this.combat = {
+        pending: { ...done.pending, reactions: [], notes: [], rejections: [], costUsd: 0 },
+        choices: Object.fromEntries(Object.entries(choices).map(([id, c]) => [id, SideChoicesSchema.parse(c)])),
+        view: done.paused,
+      };
+      this.pushState();
+      const briefing = this.lastBriefing ?? briefingFromState(campaign.state);
+      return {
+        applied: first ? done.pending.applied : 0,
+        reactions: first ? done.pending.reactions : [],
+        notes: first ? done.pending.notes : [],
+        rejections: first ? done.pending.rejections : [],
+        briefing,
+        costUsd: (first ? done.pending.costUsd : 0) + speechCost,
+        combat: done.paused,
+      };
+    }
+    this.combat = null;
+    const outcome = done;
+    const briefing = buildBriefing(campaign.state, outcome.report);
+    this.lastBriefing = briefing;
+    this.dressEvents(briefing);
 
-      await span('save', { turn }, async () => {
-        await campaign.save();
-        this.pushState();
-      });
-      return { outcome, costUsd, briefing };
+    // Time ran out on this turn. The ending is written once, here, and cached
+    // on the campaign — never regenerated, so reopening a finished campaign
+    // shows the ending the player was actually given.
+    let costUsd = outcome.costUsd;
+    if (campaign.isOver && this.epilogue === null) {
+      const written = await span('epilogue', { turn, phase: 'epilogue' }, () =>
+        this.exclusive(say`{Map} settles`, () => writeEpilogue(campaign)),
+      );
+      this.epilogue = written.view;
+      campaign.epilogue = written.view;
+      costUsd += written.costUsd;
+    }
+
+    await span('save', { turn }, async () => {
+      await campaign.save();
+      this.pushState();
     });
     this.actionSeq = 0;
 
@@ -792,6 +941,7 @@ export class GameSession {
       rejections: outcome.rejections,
       briefing,
       costUsd,
+      combat: null,
     };
   }
 
@@ -1130,4 +1280,52 @@ export function whatCameOf(outcome: {
     case 'nothing_agreed':
       return 'carried out';
   }
+}
+
+/**
+ * Why a choice cannot be taken at the battle stop it was sent to, or null.
+ * A choice the battle would silently ignore is refused with why, the way an
+ * out-of-order one is (bughunt 2026-12-13).
+ */
+export function battleOrderRefusal(view: EngagementView, order: BattleOrderRequest): string | null {
+  const { what, round } = view.need;
+  const mySide = view.side === 'attack' ? view.attackers : view.defenders;
+  if (what === 'approach') return order.approach ? null : 'Attack, or stand off.';
+  if (what === 'parley') {
+    const term = order.parley?.term;
+    const offer = view.terms.find((t) => t.term === term);
+    if (!order.parley || !offer) return `Settle or fight: ${view.terms.filter((t) => t.open).map((t) => t.term).join(', ')}.`;
+    if (!offer.open) return `They will not take that: ${offer.why ?? 'it is not on the table'}.`;
+    if (term === 'pay' && (order.parley.pay ?? offer.price ?? 0) !== (offer.price ?? 0)) {
+      return `They take ${offer.price} to leave the field, no less and no more.`;
+    }
+    return null;
+  }
+  if (what === 'opening') {
+    const allowed: readonly string[] = view.side === 'attack' ? APPROACHES : ANSWERS;
+    if (!order.opening || !allowed.includes(order.opening)) {
+      return `Choose ${view.side === 'attack' ? 'an approach' : 'how to meet it'}: ${allowed.join(', ')}.`;
+    }
+    if (order.deployment) {
+      const ours: ShipStack = mySide.reduce((st: ShipStack, c) => mergeStacks(st, c.stack), {});
+      const absent = HULL_CLASSES.filter((h) => order.deployment![h] !== undefined && !(ours[h] ?? 0));
+      if (absent.length > 0) return say`Your {group} has no ${absent.map((h) => unitWord(h, 2)).join(' or ')} here to place.`;
+      const engaged = rejoin({ ...deploy(ours, order.deployment, true), reserve: {} });
+      if (ARMED.some((h) => ours[h] ?? 0) && ARMED.every((h) => !(engaged[h] ?? 0))) {
+        return say`Something armed has to stand in the van, the line or a wing: a {group} all in reserve has nobody to fight round 1.`;
+      }
+    }
+    return null;
+  }
+  if (what === 'round') {
+    if (!order.round) return `Give the orders for round ${round}.`;
+    if (order.round.withdraw && !view.mayWithdraw) return 'Your doctrine does not allow a withdrawal: the round is fought.';
+    if (order.round.commit) {
+      if (view.committed[view.side]) return 'The reserve is already committed.';
+      const reserve = mySide.reduce((n, c) => n + hullsIn(c.positions?.reserve ?? {}), 0);
+      if (reserve === 0) return 'There is nothing in reserve to commit.';
+    }
+    return null;
+  }
+  return order.ground ? null : say`Take the {node}, or hold over it.`;
 }

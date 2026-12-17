@@ -328,9 +328,14 @@ export function trimToLimits(value: unknown, issues: readonly z.core.$ZodIssue[]
       if (issue.code === 'too_big' && issue.origin === 'string' && typeof here === 'string') {
         const max = Number(issue.maximum);
         if (here.length <= max) continue;
+        // At the last whole sentence if one ends past half the cap, so a
+        // speech reads finished; else at a word, marked as cut.
+        const sentence = [...here.slice(0, max).matchAll(/[.!?]["')\]]?(?=\s|$)/g)].at(-1);
+        const end = sentence ? sentence.index + sentence[0].length : 0;
         const cut = here.slice(0, max - 1);
         const space = cut.lastIndexOf(' ');
-        (parent as Record<PropertyKey, unknown>)[key] = `${(space > max * 0.8 ? cut.slice(0, space) : cut).trimEnd()}…`;
+        (parent as Record<PropertyKey, unknown>)[key] =
+          end > max * 0.5 ? here.slice(0, end) : `${(space > max * 0.8 ? cut.slice(0, space) : cut).trimEnd()}…`;
         changed.add('trim');
       } else if (issue.code === 'too_small' && issue.origin === 'number' && key === 'force' && typeof here === 'number' && here < 1) {
         // The op holding the force is the element of the list above it.

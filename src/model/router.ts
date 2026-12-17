@@ -50,6 +50,12 @@ export type CallKind =
    * (`docs/design-2026-10-18-code-knows.md` §5). Runs only when they differ.
    */
   | 'reconcile'
+  /**
+   * What the other side says before first blood, in its own voice
+   * (`docs/design-2026-12-07-combat.md` §3). The terms are code's; this is
+   * the words around them, and the plain line stands if it fails.
+   */
+  | 'parley'
   | 'flavor';
 
 export interface TierConfig {
@@ -175,6 +181,9 @@ export const ROUTES: Record<CallKind, ModelTier> = {
   // A short rewrite against a list of facts: the cheap tier, and only when the
   // story and the result disagreed.
   reconcile: 'flavor',
+  // A few sentences over terms already decided, while the player waits at
+  // the battle screen: the cheap tier.
+  parley: 'flavor',
   flavor: 'flavor',
 };
 

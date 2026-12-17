@@ -61,6 +61,9 @@ import {
   type CommanderArchetype,
 } from '../src/domain/command.js';
 
+/** These pin the single exchange: the rule for every battle the player is not in. */
+const ONE_EXCHANGE = { battleRules: { roundedBattles: false } };
+
 // Worlds keep no regard here: these pin the battle's arithmetic, and a world
 // taken or held in a fixture would otherwise go restless on the same tick and
 // rise (see `regard.ts`). Cleared rather than re-valued, as the dissent and
@@ -111,9 +114,9 @@ function attack(setup: (s: WorldState) => void, force = 8, lift = 0) {
   ]);
   expect(issued.rejections).toHaveLength(0);
 
-  let result = tickTurn(issued.state);
+  let result = tickTurn(issued.state, ONE_EXCHANGE);
   while (result.state.pendingOrders.some((o) => o.id === 'ord-0-0')) {
-    result = tickTurn(result.state);
+    result = tickTurn(result.state, ONE_EXCHANGE);
   }
   return result;
 }
@@ -330,7 +333,7 @@ describe('garrisons regrow', () => {
     const creditsBefore = state.factions.find((f) => f.id === 'freeworlds')!.credits;
     const fleetBefore = fleetStrengthOf(state, 'freeworlds');
 
-    const after = tickTurn(state).state;
+    const after = tickTurn(state, ONE_EXCHANGE).state;
     const grown = after.systems.find((s) => s.id === 'ark-1')!;
     expect(grown.garrison).toBe(2 + GARRISON_REGROWTH);
     // Ground forces are raised locally — they cost neither hulls nor money.
@@ -344,7 +347,7 @@ describe('garrisons regrow', () => {
     let state = fresh();
     sys(state, 'ark-1').garrison = sys(state, 'ark-1').garrisonMax;
     const cap = sys(state, 'ark-1').garrisonMax;
-    for (let i = 0; i < 4; i++) state = tickTurn(state).state;
+    for (let i = 0; i < 4; i++) state = tickTurn(state, ONE_EXCHANGE).state;
     expect(sys(state, 'ark-1').garrison).toBe(cap);
   });
 
@@ -352,7 +355,7 @@ describe('garrisons regrow', () => {
     const state = fresh();
     const neutral = sys(state, 'sek-3');
     neutral.garrison = 1;
-    const after = tickTurn(state).state;
+    const after = tickTurn(state, ONE_EXCHANGE).state;
     expect(after.systems.find((s) => s.id === 'sek-3')!.garrison).toBe(1);
   });
 
@@ -369,7 +372,7 @@ describe('garrisons regrow', () => {
     }, 30, 2).state;
     expect(sys(state, 'sek-6').controllerFactionId).toBe('freeworlds');
     const justTaken = sys(state, 'sek-6').garrison;
-    for (let i = 0; i < 3; i++) state = tickTurn(state).state;
+    for (let i = 0; i < 3; i++) state = tickTurn(state, ONE_EXCHANGE).state;
     expect(sys(state, 'sek-6').garrison).toBe(justTaken + 3 * GARRISON_REGROWTH);
   });
 });
@@ -479,7 +482,7 @@ describe('a garrison under attack does not grow', () => {
     const besieged = sys(state, 'ark-1');
     besieged.garrison = 4;
     setShipsAt(besieged, 'vigil', 6); // blockade
-    const after = tickTurn(state).state;
+    const after = tickTurn(state, ONE_EXCHANGE).state;
     expect(after.systems.find((s) => s.id === 'ark-1')!.garrison).toBe(4);
   });
 
@@ -495,11 +498,11 @@ describe('a garrison under attack does not grow', () => {
     besieged.garrison = 4;
     setShipsAt(besieged, 'vigil', 6);
 
-    const stillBesieged = tickTurn(state).state;
+    const stillBesieged = tickTurn(state, ONE_EXCHANGE).state;
     expect(sys(stillBesieged, 'ark-1').garrison).toBe(4);
 
     setShipsAt(sys(stillBesieged, 'ark-1'), 'vigil', 0);
-    const relieved = tickTurn(stillBesieged).state;
+    const relieved = tickTurn(stillBesieged, ONE_EXCHANGE).state;
     expect(sys(relieved, 'ark-1').garrison).toBe(4 + GARRISON_REGROWTH);
   });
 
@@ -545,7 +548,7 @@ describe('a garrison under attack does not grow', () => {
     sys(state, 'ark-1').garrison = 4;
     sys(state, 'ark-3').garrison = 4;
     setShipsAt(sys(state, 'ark-1'), 'vigil', 5); // only ark-1 is besieged
-    const after = tickTurn(state).state;
+    const after = tickTurn(state, ONE_EXCHANGE).state;
     expect(sys(after, 'ark-1').garrison).toBe(4);
     expect(sys(after, 'ark-3').garrison).toBe(4 + GARRISON_REGROWTH);
   });
@@ -579,8 +582,8 @@ describe('coalitions', () => {
     });
     const issued = applyOps(state, ops);
     expect(issued.rejections).toHaveLength(0);
-    let r = tickTurn(issued.state);
-    while (r.state.pendingOrders.length > 0) r = tickTurn(r.state);
+    let r = tickTurn(issued.state, ONE_EXCHANGE);
+    while (r.state.pendingOrders.length > 0) r = tickTurn(r.state, ONE_EXCHANGE);
     return r;
   }
 
@@ -684,8 +687,8 @@ describe('coalitions', () => {
       },
     ]);
     expect(issued.state.pendingOrders.filter((o) => o.factionId === 'freeworlds')).toHaveLength(1);
-    let r = tickTurn(issued.state);
-    while (r.state.pendingOrders.some((o) => o.factionId === 'freeworlds')) r = tickTurn(r.state);
+    let r = tickTurn(issued.state, ONE_EXCHANGE);
+    while (r.state.pendingOrders.some((o) => o.factionId === 'freeworlds')) r = tickTurn(r.state, ONE_EXCHANGE);
     expect(r.notes.join(' ')).toMatch(/reinforces/);
     expect(shipsOf(r.state, 'ark-4', 'freeworlds')).toBe(before + 9);
   });
@@ -797,9 +800,9 @@ describe('dissent has teeth', () => {
   it('decays a little every turn, so one refusal fades', () => {
     const state = fresh();
     state.factions.find((f) => f.id === 'freeworlds')!.dissent = 8;
-    let after = tickTurn(state).state;
+    let after = tickTurn(state, ONE_EXCHANGE).state;
     expect(after.factions.find((f) => f.id === 'freeworlds')!.dissent).toBe(8 - DISSENT_DECAY);
-    for (let i = 0; i < 5; i++) after = tickTurn(after).state;
+    for (let i = 0; i < 5; i++) after = tickTurn(after, ONE_EXCHANGE).state;
     expect(after.factions.find((f) => f.id === 'freeworlds')!.dissent).toBe(0);
   });
 
@@ -1071,7 +1074,7 @@ describe('an assault from the orbit you already hold', () => {
     expect(order.durationTurns).toBe(1);
     expect(order.path).toEqual([target.id]);
 
-    const after = tickTurn(res.state).state;
+    const after = tickTurn(res.state, ONE_EXCHANGE).state;
     const taken = after.systems.find((x) => x.id === target.id)!;
     expect(taken.controllerFactionId).toBe('meridian');
     // The garrison is the troops that landed, and the lift that carried them
@@ -1244,7 +1247,7 @@ describe('the officer on the field', () => {
     const s = fresh();
     const was = commanderFor(s.commanders, 'drajk')!;
     was.status = 'lost';
-    const after = tickTurn(s).state;
+    const after = tickTurn(s, ONE_EXCHANGE).state;
     expect(commanderFor(after.commanders, 'drajk')).toBeUndefined();
     const school = was.archetype;
     const appointed = applyOps(
@@ -1454,7 +1457,7 @@ describe('the officer on the field', () => {
         veteran(s, 'freeworlds', VETERAN_THRESHOLDS[1]);
         const once = ledgerFor(s, 'freeworlds').upkeep;
         expect(ledgerFor(s, 'freeworlds').upkeep).toBe(once);
-        expect(tickTurn(s).state.factions).toBeDefined();
+        expect(tickTurn(s, ONE_EXCHANGE).state.factions).toBeDefined();
         expect(ledgerFor(s, 'freeworlds').upkeep).toBe(once);
       });
 
@@ -1729,8 +1732,8 @@ describe('the officer on the field', () => {
         t.controllerFactionId = 'vigil';
         setStackAt(t, 'vigil', { battleship: 6 });
         const out = sail(s, null);
-        let res = tickTurn(out.state);
-        while (res.state.pendingOrders.some((o) => o.id === 'ord-0-0')) res = tickTurn(res.state);
+        let res = tickTurn(out.state, ONE_EXCHANGE);
+        while (res.state.pendingOrders.some((o) => o.id === 'ord-0-0')) res = tickTurn(res.state, ONE_EXCHANGE);
         const fired = res.report.battles[0]?.commandersFired.join(' ') ?? '';
         expect(fired).not.toMatch(/might in the exchange/);
         // And they never left home.
@@ -1763,8 +1766,8 @@ describe('the officer on the field', () => {
         t.ships = {};
         t.garrison = 0;
         const out = sail(s, c.id);
-        let res = tickTurn(out.state);
-        while (res.state.pendingOrders.some((o) => o.id === 'ord-0-0')) res = tickTurn(res.state);
+        let res = tickTurn(out.state, ONE_EXCHANGE);
+        while (res.state.pendingOrders.some((o) => o.id === 'ord-0-0')) res = tickTurn(res.state, ONE_EXCHANGE);
         expect(ours(res.state).atSystemId).toBe('sek-6');
       });
     });
@@ -1877,7 +1880,7 @@ describe('the officer on the field', () => {
        */
       const beaten = (skip: number) => {
         let s = fresh();
-        for (let i = 0; i < skip; i++) s = tickTurn(s).state;
+        for (let i = 0; i < skip; i++) s = tickTurn(s, ONE_EXCHANGE).state;
         s.factions.find((f) => f.id === 'freeworlds')!.warEthic = 'crusading';
         const c = s.commanders.find((x) => x.factionId === 'freeworlds' && x.status === 'active')!;
         c.atSystemId = 'ark-3';
@@ -1895,7 +1898,7 @@ describe('the officer on the field', () => {
           'freeworlds',
         );
         expect(out.rejections).toHaveLength(0);
-        let res = tickTurn(out.state);
+        let res = tickTurn(out.state, ONE_EXCHANGE);
         let guard = 0;
         while (
           res.state.pendingOrders.some(
@@ -1903,7 +1906,7 @@ describe('the officer on the field', () => {
           ) &&
           guard++ < 8
         ) {
-          res = tickTurn(res.state);
+          res = tickTurn(res.state, ONE_EXCHANGE);
         }
         return { res, officerId: c.id };
       };
@@ -1967,7 +1970,7 @@ describe('the officer on the field', () => {
         // officer whatever the fleet around them suffered.
         for (const skip of [0, 9]) {
           let s = fresh();
-          for (let i = 0; i < skip; i++) s = tickTurn(s).state;
+          for (let i = 0; i < skip; i++) s = tickTurn(s, ONE_EXCHANGE).state;
           const c = s.commanders.find((x) => x.factionId === 'freeworlds' && x.status === 'active')!;
           c.atSystemId = 'ark-3';
           const t = sys(s, 'sek-6');
@@ -1977,9 +1980,9 @@ describe('the officer on the field', () => {
             op: 'issue_order', factionId: 'freeworlds', type: 'fleet_movement',
             originId: 'ark-3', targetId: 'sek-6', force: { battleship: 4 }, officers: [c.id],
           }], 'model', 'freeworlds');
-          let res = tickTurn(out.state);
+          let res = tickTurn(out.state, ONE_EXCHANGE);
           while (res.state.pendingOrders.some((o) => o.factionId === 'freeworlds' && o.type === 'fleet_movement')) {
-            res = tickTurn(res.state);
+            res = tickTurn(res.state, ONE_EXCHANGE);
           }
           const them = res.state.commanders.find((x) => x.id === c.id)!;
           expect(res.report.battles[0]?.rounds.at(-1)?.outcome).toBe('attacker_driven_off');
@@ -2150,7 +2153,7 @@ describe('the officer on the field', () => {
           let st = s;
           const seen: string[] = [];
           for (let i = 0; i < 20; i++) {
-            const r = tickTurn(st);
+            const r = tickTurn(st, ONE_EXCHANGE);
             st = r.state;
             const live = st.commanders.find((c) => c.id === them.id)!;
             if (live.status === 'lost') return { killed: true, turns: i + 1 };
@@ -2235,7 +2238,7 @@ describe('the officer on the field', () => {
         });
         let st = s;
         for (let i = 0; i < 20 && !st.agents[st.agents.length - 1]!.exposed; i++) {
-          st = tickTurn(st).state;
+          st = tickTurn(st, ONE_EXCHANGE).state;
           st.agents = st.agents.map((a) =>
             a.id === 'agt-doomed' ? a : a,
           );

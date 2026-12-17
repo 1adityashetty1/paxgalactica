@@ -387,6 +387,16 @@ describe('replay', () => {
 });
 
 describe('the flavour line', () => {
+  it('reads an ordinal as a number, so an invented date is refused', () => {
+    expect(flavourKeepsTheFacts('We will not leave.', 'The reduction begins on the ninth.')).toBe(false);
+    expect(flavourKeepsTheFacts('We will not leave.', 'It ends on the twenty-third.')).toBe(false);
+    expect(flavourKeepsTheFacts('Pay 9 and we leave.', 'Nine, by the ninth.')).toBe(true);
+    // A number the speaker's own voice is written with is its idiom.
+    expect(flavourKeepsTheFacts('We will not leave.', 'The reduction begins on the ninth.', 'the reduction begins on the ninth')).toBe(true);
+    // "First" is how English says "the one before the rest", as "one" is "a".
+    expect(flavourKeepsTheFacts('We will not leave.', 'Not the first time we have said it.')).toBe(true);
+  });
+
   it('may not bring a number the plain line does not have', () => {
     const plain = 'Mutiny in the Iron Vigil Remnant\'s fleet: crews take 12 tons of shipping and go.';
     expect(flavourKeepsTheFacts(plain, 'Twelve tons of it, gone into the dark.')).toBe(true);

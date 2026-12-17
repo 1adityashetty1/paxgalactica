@@ -3,7 +3,7 @@ import { SWAY_BY_BAND } from './acts.js';
 import type { Founds, Reach, RefusalGround } from './ops.js';
 import { fixtureSlotRefusal, hullsAt, isMovementType, WORLD_TYPE_STAT, type WorldState } from './state.js';
 import { fleetName, resolveFleet } from './fleets.js';
-import { hullsIn } from './hulls.js';
+import { HULL_CLASSES, hullsIn } from './hulls.js';
 import { ASSET_ARCHETYPES } from './assets.js';
 import { FIXTURE_COST } from './diplomacy.js';
 import { assetKindWord, say, slugWords, unitWord } from '../skin/lexicon.js';
@@ -249,6 +249,39 @@ export interface RulingBounds {
    * against the board. The engine writes them; see `foundsAsRuled`.
    */
   founds?: readonly RuledFixture[];
+  /** The moves the ruling sends (`OvertPartSchema.moves`), checked against the board. See `movesAsRuled`. */
+  moves?: readonly RuledSail[];
+}
+
+/** A voyage the ruling sends, ready to write. */
+export interface RuledSail {
+  factionId: string;
+  from: string;
+  to: string;
+  name?: string;
+  label: string;
+}
+
+/**
+ * Every voyage the ruling named goes out, whatever the roll: a failure sends
+ * it badly, and the battle on arrival decides the rest. Resolution once
+ * narrated a failed move home as "the move never executes" and wrote none
+ * (bughunt 2026-12-08). A move, raid, blockade or sweep it wrote to the world
+ * stands; otherwise the engine writes the move.
+ */
+export function movesAsRuled(ops: readonly unknown[], sails: readonly RuledSail[]): { ops: unknown[]; added: RuledSail[] } {
+  const reaches = (to: string) =>
+    ops.some((op) => {
+      const o = op as { op?: string; targetId?: string; systemId?: string; type?: string } | null;
+      if (!o) return false;
+      if (o.op === 'move' || (o.op === 'issue_order' && o.type === 'fleet_movement')) return o.targetId === to;
+      return (o.op === 'raid' || o.op === 'blockade' || o.op === 'sweep') && (o.systemId ?? o.targetId) === to;
+    });
+  const added = sails.filter((s) => !reaches(s.to));
+  const fresh = added.map((s) => ({
+    op: 'move', factionId: s.factionId, originId: s.from, targetId: s.to, ...(s.name ? { fleet: s.name } : {}), label: s.label,
+  }));
+  return { ops: [...ops, ...fresh], added };
 }
 
 /** A fixture the ruling raises, ready to write. */
@@ -283,6 +316,34 @@ export function foundsInWords(state: WorldState, action: string): Founds[] {
  * board's answer, read before the roll so an act that cannot land is turned
  * away free rather than rolled and spent.
  */
+/**
+ * The fixtures among what the arbiter ruled an act founds. A kind that is no
+ * fixture was never a founding: "lay down three lifters" came back with a
+ * lifter in `founds` and was refused as "no fixture called a lifter"
+ * (bughunt 2026-12-08). It is left out, and the act is what its words say.
+ */
+/** A ruling that filed hulls as fixtures: the act is a ship build, and `trivial`. */
+export function shipsFiledAsFixtures(founds: readonly Founds[]): boolean {
+  return founds.length > 0 && founds.every((f) => (HULL_CLASSES as readonly string[]).includes(f.kind));
+}
+
+/**
+ * A declaration that only lays down the power's own hulls: a build verb and a
+ * hull class named, and nothing ruled to sail, raise or send. `trivial`, as the
+ * design has it; "lay down six battleships at Vantic" was priced industry DC
+ * 10 and failed (bughunt 2026-12-09).
+ */
+export function onlyLaysDownHulls(action: string, ruled: { moves?: readonly unknown[]; founds?: readonly unknown[]; covert?: readonly unknown[] }): boolean {
+  if ((ruled.moves ?? []).length > 0 || (ruled.founds ?? []).length > 0 || (ruled.covert ?? []).length > 0) return false;
+  if (!/\b(?:lay(?:s|ing)? down|build(?:s|ing)?|commission(?:s|ing)?|laid down)\b/i.test(action)) return false;
+  const words = HULL_CLASSES.flatMap((h) => [unitWord(h, 1), unitWord(h, 2)]).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp(`\\b(?:${words.join('|')})\\b`, 'i').test(action);
+}
+
+export function fixturesOnly(founds: readonly Founds[]): Founds[] {
+  return founds.filter((f) => ASSET_ARCHETYPES.find((a) => a.kind === f.kind)?.fixture === true);
+}
+
 export function foundingRefusal(state: WorldState, actor: string, found: Founds): string | null {
   const shape = ASSET_ARCHETYPES.find((a) => a.kind === found.kind);
   const name = assetKindWord(found.kind);
@@ -452,7 +513,9 @@ export function holdToRuling(ops: readonly unknown[], bounds: RulingBounds): { o
   // second payment beside it, and is dropped as one.
   const built = bounds.sentOnly ? { ops: [...ops], added: [], dropped: 0 } : foundsAsRuled(ops, bounds.founds ?? []);
   if (built.dropped > 0) notes.push('A fixture is raised only when the arbiter ruled one: left out a fixture the order did not name.');
-  const sends = sendsAsRuled(built.ops, bounds.covert, bounds.groundwork);
+  const sailed = bounds.sentOnly ? { ops: built.ops, added: [] } : movesAsRuled(built.ops, bounds.moves ?? []);
+  if (sailed.added.length > 0) notes.push(`The order still goes out: ${sailed.added.map((s) => s.label).join(', ')}.`);
+  const sends = sendsAsRuled(sailed.ops, bounds.covert, bounds.groundwork);
   if (sends.dropped.length > 0) {
     notes.push(
       say`An {operative} is sent only when the act is ruled covert: left out ${sends.dropped.join(', ')}. Declare it as their mission.`,

@@ -89,6 +89,12 @@ const HONEST: Record<string, { schema: z.ZodType; answers: Record<string, unknow
         ],
       },
       'an outcome no mission produces': { kind: 'act', parts: [{ kind: 'unexpressed', outcome: 'move a prisoner through Vigil space' }] },
+      'nothing established, said as an empty list': {
+        kind: 'act', parts: [{ kind: 'overt', what: 'sail', stat: 'might', difficulty: 12, establishes: [] }],
+      },
+      'nothing established, said as an empty record': {
+        kind: 'act', parts: [{ kind: 'overt', what: 'sail', stat: 'might', difficulty: 12, establishes: { exclusive: false } }],
+      },
     },
   },
   ResolutionOutputSchema: {
@@ -125,6 +131,13 @@ const HONEST: Record<string, { schema: z.ZodType; answers: Record<string, unknow
     schema: callsModule.EventFlavourSchema,
     answers: { 'one line': { line: 'The lanes past Shalka go quiet, and the pilots drink.' } },
   },
+  ParleySpeechSchema: {
+    schema: callsModule.ParleySpeechSchema,
+    answers: {
+      'a refusal': { speech: 'We hold this orbit. Turn back now and nobody need die.' },
+      'a price': { speech: 'Pay 180 and we leave without a shot. Refuse, and we will see whose guns are better.' },
+    },
+  },
   ReconcileSchema: {
     schema: callsModule.ReconcileSchema,
     answers: { 'a story rewritten': { narrative: 'The order went out, and the yards were not paid for.' } },
@@ -144,6 +157,15 @@ describe('every schema a model answers with accepts every honest answer', () => 
       });
     }
   }
+
+  // A schema the prompt cannot state fails every call made with it: the
+  // client writes it into the system prompt as JSON Schema before asking.
+  it('can state every schema it hands a model as JSON Schema', async () => {
+    const { z } = await import('zod');
+    for (const [name, { schema }] of Object.entries(HONEST)) {
+      expect(() => z.toJSONSchema(schema, { target: 'draft-7', io: 'input' }), name).not.toThrow();
+    }
+  });
 
   it('covers every schema calls.ts hands a model', () => {
     const src = readFileSync('src/model/calls.ts', 'utf8');
@@ -167,6 +189,21 @@ describe('every schema a model answers with accepts every honest answer', () => 
     const res = ops.DeclaredAppraisalSchema.safeParse({ admissible: true });
     expect(res.success).toBe(false);
     expect(JSON.stringify(res.error!.issues)).toMatch(/stat it tests/);
+  });
+});
+
+describe('the parley', () => {
+  it('tells the speaker which side it is on and who holds the place', async () => {
+    const vigil = createSeedState('meridian').factions.find((f) => f.id === 'vigil')!;
+    const said = async (side: 'attack' | 'defend', holder: string | null) => {
+      calls.length = 0;
+      queue.parley = [{ speech: 'We will not leave.' }];
+      await callsModule.parleySpeech(vigil, 'the Grand Admiral', 'Kalzir', 'We will not leave.', [{ term: 'fight', open: true }], { side, holder, facing: 'Meridian Trade Authority' });
+      return calls[0]!.user;
+    };
+    expect(await said('defend', 'Iron Vigil Remnant')).toMatch(/Iron Vigil Remnant defends Kalzir, which it holds\. The speaker addresses the commander of Meridian Trade Authority, which attacks it/);
+    expect(await said('attack', 'Meridian Trade Authority')).toMatch(/Iron Vigil Remnant attacks Kalzir, which Meridian Trade Authority holds/);
+    expect(await said('attack', null)).toMatch(/attacks Kalzir, which nobody holds/);
   });
 });
 

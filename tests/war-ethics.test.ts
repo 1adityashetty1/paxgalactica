@@ -19,6 +19,9 @@ import {
   type WorldState,
 } from '../src/domain/state.js';
 
+/** These pin the single exchange: the rule for every battle the player is not in. */
+const ONE_EXCHANGE = { battleRules: { roundedBattles: false } };
+
 /**
  * `warEthic` had no mechanical reader anywhere for the whole life of the
  * project — only the prompt serializer. That is why two factions shared
@@ -124,7 +127,7 @@ describe('expansionist: every world makes the rest pay better', () => {
         'meridian',
       );
       let s = out.state;
-      for (let i = 0; i < 6 && s.pendingOrders.length > 0; i++) s = tickTurn(s).state;
+      for (let i = 0; i < 6 && s.pendingOrders.length > 0; i++) s = tickTurn(s, ONE_EXCHANGE).state;
       return sys(s, 'sek-3');
     };
     const taken = storm('expansionist');
@@ -163,7 +166,7 @@ describe('expansionist: every world makes the rest pay better', () => {
         'meridian',
       );
       let s = out.state;
-      for (let i = 0; i < 6 && s.pendingOrders.length > 0; i++) s = tickTurn(s).state;
+      for (let i = 0; i < 6 && s.pendingOrders.length > 0; i++) s = tickTurn(s, ONE_EXCHANGE).state;
       expect(sys(s, 'sek-3').controllerFactionId).toBe('meridian');
       // Measured as the GARRISON the landing leaves, not as surviving lift.
       // Transports are consumed putting that garrison ashore, so every landing
@@ -232,7 +235,7 @@ describe('defensive: occupation costs more than it is worth', () => {
         'drajk',
       );
       let s = out.state;
-      for (let i = 0; i < 8 && s.pendingOrders.length > 0; i++) s = tickTurn(s).state;
+      for (let i = 0; i < 8 && s.pendingOrders.length > 0; i++) s = tickTurn(s, ONE_EXCHANGE).state;
       if (sys(s, 'ark-6').controllerFactionId === 'drajk') taken += 1;
     }
     return taken;
@@ -280,7 +283,7 @@ describe('crusading: does not break off', () => {
       let s = out.state;
       let notes: string[] = [];
       for (let i = 0; i < 6 && s.pendingOrders.length > 0; i++) {
-        const tick = tickTurn(s);
+        const tick = tickTurn(s, ONE_EXCHANGE);
         s = tick.state;
         notes = tick.notes;
       }
@@ -311,7 +314,7 @@ describe('crusading: does not break off', () => {
       let s = out.state;
       let notes: string[] = [];
       for (let i = 0; i < 6 && s.pendingOrders.length > 0; i++) {
-        const tick = tickTurn(s);
+        const tick = tickTurn(s, ONE_EXCHANGE);
         s = tick.state;
         notes = tick.notes;
       }
@@ -378,7 +381,7 @@ describe('opportunist: no reward for a fair fight', () => {
         'drajk',
       );
       let s = out.state;
-      for (let i = 0; i < 8 && s.pendingOrders.length > 0; i++) s = tickTurn(s).state;
+      for (let i = 0; i < 8 && s.pendingOrders.length > 0; i++) s = tickTurn(s, ONE_EXCHANGE).state;
       if (sys(s, 'ark-6').controllerFactionId === 'drajk') taken += 1;
     }
     return taken;

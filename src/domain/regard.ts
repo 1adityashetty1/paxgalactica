@@ -1,6 +1,6 @@
 import { statModifier, type StatName } from './checks.js';
 import { HEAT_NOTORIOUS } from './heat.js';
-import { battleshipEquivalents } from './hulls.js';
+import { battleshipEquivalents, type ShipStack } from './hulls.js';
 import { neighboursOf } from './graph.js';
 import { isBlockaded } from './trade.js';
 import {
@@ -171,6 +171,25 @@ export function holdAt(state: WorldState, system: StarSystem, factor?: number): 
   const need = content ? 0 : (system.strategicValue * (CONTENT_REGARD - regard)) / HOLD_DIVISOR;
   const have = battleshipEquivalents(stackAt(system, holder)) * (factor ?? holdingFactor(state, holder));
   return { holder, regard, content, need, have, shortfall: Math.max(0, need - have) };
+}
+
+/**
+ * What holding a world down would take the moment a power took it by force,
+ * against what it would have over it: the regard a conquest leaves
+ * (`CONQUEST_REGARD`, after the battle's own cost), read as `holdAt` reads it.
+ * `null` when there is nothing to hold down — its own home ground coming back,
+ * or a campaign that keeps no regard.
+ */
+export function holdAfterTaking(
+  state: WorldState,
+  me: string,
+  target: StarSystem,
+  over: ShipStack,
+): { need: number; have: number } | null {
+  if (!regardRecorded(state) || target.homeFactionId === me) return null;
+  const after = Math.min(regardFor(target, me) - BATTLE_REGARD, CONQUEST_REGARD);
+  const need = (target.strategicValue * Math.max(0, CONTENT_REGARD - after)) / HOLD_DIVISOR;
+  return { need, have: battleshipEquivalents(over) * holdingFactor(state, me) };
 }
 
 /** Whether a power is meeting this world's want this turn. One-off wants are credited where they land. */

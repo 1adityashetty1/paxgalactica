@@ -9,7 +9,10 @@
  *   node scripts/pt.mjs state            # the whole CampaignView
  *   node scripts/pt.mjs act "<text>"     # declare an action
  *   node scripts/pt.mjs advisor [question] # ask your counsellor (costs an action)
- *   node scripts/pt.mjs end              # end the turn
+ *   node scripts/pt.mjs end [--auto]     # end the turn; stops at your battles unless --auto
+ *   node scripts/pt.mjs battle '<json>'  # one choice in the battle the turn stopped at:
+ *        {"parley":{"term":"fight"}} · {"opening":"flank","deployment":{"torpedo_boat":"wing"}}
+ *        {"round":{"posture":"press","focus":"heavy","commit":true,"withdraw":false}} · {"ground":"take"}
  *   node scripts/pt.mjs talk <id> "<text>" [--strike kind,kind]
  *   node scripts/pt.mjs endtalk <id>
  *   node scripts/pt.mjs discard [index]
@@ -31,14 +34,23 @@ const BASE = process.env.PT_BASE ?? 'http://127.0.0.1:4173';
 const SESSION = process.env.PT_SESSION ?? 'saves/pt-session.json';
 const argv = process.argv.slice(2);
 const digest = argv.includes('--digest') || process.env.PT_DIGEST === '1';
-const [cmd, ...args] = argv.filter((a) => a !== '--digest');
+const auto = argv.includes('--auto');
+const [cmd, ...args] = argv.filter((a) => a !== '--digest' && a !== '--auto');
 
 const routes = {
   new: () => ['/api/campaign/new', { factionId: args[0], ...(args[1] ? { maxTurns: Number(args[1]) } : {}), name: args[2] ?? 'playtest' }, true],
   state: () => ['/api/campaign', {}],
   act: () => ['/api/action', { text: args.join(' ') }],
   advisor: () => ['/api/advisor', args.length > 0 ? { question: args.join(' ') } : {}],
-  end: () => ['/api/endturn', {}],
+  end: () => ['/api/endturn', { fight: !auto }],
+  battle: () => {
+    const held = existsSync(SESSION) ? JSON.parse(readFileSync(SESSION, 'utf8')) : null;
+    if (!held?.combat) {
+      console.error('ERROR: no battle is waiting on your orders; the turn has landed.');
+      process.exit(1);
+    }
+    return ['/api/battle', { battleId: held?.combat?.view?.battleId, ...JSON.parse(args.join(' ')) }];
+  },
   // talk <id> "<text>" [--strike kind,kind]: withdraw your own terms with the message
   talk: () => {
     const at = args.indexOf('--strike');
@@ -105,7 +117,8 @@ function digestOf(v) {
     out.push(`REACTION ${r.factionName}: ${String(r.narrative).slice(0, 300)}`);
     for (const o of r.ops ?? []) out.push(`  OP: ${JSON.stringify(o).slice(0, 200)}`);
   }
-  for (const b of v.briefing?.battles ?? []) out.push(`BATTLE ${b.systemName}: ${b.status}`);
+  if (!v.combat) for (const b of v.briefing?.battles ?? []) out.push(battleLine(b));
+  if (v.combat) out.push(...combatLines(v.combat));
   if (v.state && !v.narrative) {
     const me = v.state.playerFactionId;
     const f = v.state.factions.find((x) => x.id === me);
@@ -115,4 +128,35 @@ function digestOf(v) {
   }
   if (v.costUsd !== undefined) out.push(`COST $${Number(v.costUsd).toFixed(3)}`);
   return out.join('\n') || JSON.stringify(v).slice(0, 500);
+}
+
+function stackText(st) { return Object.entries(st ?? {}).map(([h, n]) => `${h} ${n}`).join(', ') || '-'; }
+
+/** One battle report: how it ended, the losses each round, and who commanded. */
+function battleLine(b) {
+  const end = b.end ? `${b.end.contest}/${b.end.ground ?? '-'}${b.end.terms ? `/${b.end.terms}` : ''}` : b.status;
+  const rounds = (b.rounds ?? [])
+    .map((r) => {
+      const lost = (cs) => cs.reduce((n, c) => n + c.before - c.after, 0);
+      return `${r.round !== undefined ? `r${r.round}` : r.phase}${r.roll !== undefined ? `(d${r.roll})` : ''} -${lost(r.attackers)}/-${lost(r.defenders)}`;
+    })
+    .join(' ');
+  return `BATTLE ${b.systemName} [${b.commanded ?? 'not yours'}] ${end} · ${b.holderBefore}→${b.holderAfter} · ${rounds}`;
+}
+
+/** The battle the turn stopped at: what it needs, the sides, the terms, the rounds so far. */
+function combatLines(c) {
+  const out = [`COMBAT ${c.battleId} ${c.siteName} · you ${c.side} · needs ${c.need.what}${c.need.round ? ` ${c.need.round}` : ''} · garrison ${c.garrison}/${c.garrisonMax} · troops ${c.troops}`];
+  for (const k of ['attackers', 'defenders']) {
+    for (const x of c[k]) {
+      const pos = x.positions ? Object.entries(x.positions).map(([p, st]) => `${p}[${stackText(st)}]`).join(' ') : stackText(x.stack);
+      out.push(`  ${k === 'attackers' ? 'ATT' : 'DEF'} ${x.factionName}: ${pos}`);
+    }
+  }
+  if (c.approach) out.push(`  OPENING ${c.approach} vs ${c.answer}`);
+  if (c.speech) out.push(`  ${c.speaker}: ${c.speech}`);
+  for (const t of c.terms ?? []) out.push(`  TERM ${t.term}${t.price !== undefined ? ` (${t.price})` : ''}: ${t.open ? 'open' : `closed — ${t.why}`}`);
+  for (const r of c.rounds ?? []) out.push(`  ROUND ${r.round ?? r.phase} d${r.roll ?? '-'}: ${r.note}`);
+  for (const b of c.settled ?? []) out.push(`  SETTLED ${battleLine(b)}`);
+  return out;
 }

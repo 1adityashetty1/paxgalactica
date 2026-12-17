@@ -39,6 +39,12 @@ describe('the yards lay down what fits and queue the rest', () => {
     expect(out.notes.join(' ')).toMatch(/9 battleships wait in the yards' queue/);
   });
 
+  it('says one hull waits, not wait', () => {
+    const s = rich();
+    const out = build(s, Math.floor(yardCapacityFor(s, 'meridian') / 4) + 1);
+    expect(out.notes.join(' ')).toMatch(/1 battleship waits in the yards' queue/);
+  });
+
   it('is a cap per turn: a second build in the same turn gets what is left', () => {
     const s = rich();
     const cap = yardCapacityFor(s, 'meridian');

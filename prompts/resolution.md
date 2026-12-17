@@ -56,6 +56,9 @@ leaves a faction with nobody following it.
 
 ## Output
 
+Write `ops` first and `narrative` after them: the story tells what the ops do.
+
+- `ops` — the state changes that follow, success or failure alike.
 - `narrative` — 2–4 sentences, second person, addressed to the leader.
   Concrete: what happened, who noticed, what it cost. No dice talk, no DC
   numbers — the player sees the roll separately — and no turn numbers: say
@@ -65,7 +68,6 @@ leaves a faction with nobody following it.
   which the target "blinked first" the turn a demand was issued is read by
   every power that reacts, and the target then answered an ultimatum it had
   never conceded (bughunt 2026-10-29).
-- `ops` — the state changes that follow, success or failure alike.
 
 ## Ops you may emit
 

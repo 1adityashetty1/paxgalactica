@@ -3,6 +3,7 @@
  * Which fleet composition actually wins, at equal credits?
  *
  *   pnpm fleetlab [attackBudget] [defenceBudget] [--steps N] [--fine]
+ *   pnpm fleetlab --rounds [--turns N]     (the battle in rounds: see fleetlab-rounds.mjs)
  *
  * Prints the best attacking and defending mixes, and — the question this exists
  * to answer — whether a fleet carrying three or more classes beats everything
@@ -41,6 +42,12 @@ async function runParallel(opts, workers) {
 }
 
 const args = process.argv.slice(2);
+// The battle in rounds has its own report: what its classes, openings and
+// reserves are worth (`docs/design-2026-12-11-classes.md` phase 1).
+if (args.includes('--rounds')) {
+  await import('./fleetlab-rounds.mjs');
+  process.exit(0);
+}
 const nums = args.filter((a) => /^\d+$/.test(a));
 // An attacker needs local superiority for the question to be well posed: at
 // equal credits the defender holds ~100% of the time and no composition can be

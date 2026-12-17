@@ -350,6 +350,9 @@ export interface PayloadBounding {
  * "nobody declares an asset into existence": the rule governs what a *model*
  * may do, and a seeded fixtures passes through no model at all.
  */
+const an = (word: string): string => (/^(?:[aeio]|u(?!ni))/i.test(word) ? 'an' : 'a');
+const An = (word: string): string => (an(word) === 'an' ? 'An' : 'A');
+
 function fixtureBuilt(kind: string, stat: string | undefined): string | null {
   const shape = archetypeFor(kind);
   if (shape === undefined || !shape.fixture) return null;
@@ -357,8 +360,8 @@ function fixtureBuilt(kind: string, stat: string | undefined): string | null {
   if (wants === undefined) return null;
   if (stat === wants) return null;
   return stat === undefined
-    ? `A ${shape.kind} is built, not come by: it takes a ${wants} undertaking, and nothing here tested ${wants}.`
-    : `A ${assetKindWord(shape.kind)} takes ${wants}, and this was ${/^[aeiou]/.test(stat) ? 'an' : 'a'} ${stat} undertaking; the fixture was not begun.`;
+    ? `${An(assetKindWord(shape.kind))} ${assetKindWord(shape.kind)} is built, not come by: it takes ${an(wants)} ${wants} undertaking, and nothing here tested ${wants}.`
+    : `${An(assetKindWord(shape.kind))} ${assetKindWord(shape.kind)} takes ${wants}, and this was ${an(stat)} ${stat} undertaking; the fixture was not begun.`;
 }
 
 /** Work declared as its own op whose whole point is a payload (intent-ops §1). */

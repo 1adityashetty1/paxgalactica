@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Cheat } from '../../src/domain/cheats.js';
-import type { CampaignView, OrganiseRequest } from '../../src/api/contract.js';
+import type { BattleOrderRequest, CampaignView, OrganiseRequest, TurnOutcomeResponse } from '../../src/api/contract.js';
+import type { BattleReport } from '../../src/domain/battle.js';
+import { endingOf, unseenEndings } from '../../src/ui/battlescreen.js';
 import { spliceLog } from '../../src/ui/logview.js';
 import { api, ApiError, feedStore, onConnection, onServerEvent } from './api.js';
 import type { OutcomeArtKind } from './components/OutcomeArt.js';
@@ -75,6 +77,17 @@ export function useGame() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [connected, setConnected] = useState(true);
 
+  /**
+   * Battles of the player's whose ending is up on the battle screen, oldest
+   * first, and the ids already shown. Kept here rather than on the server: an
+   * ending is a fact the briefing already carries, and only this page knows
+   * whether it has been read.
+   */
+  const [endings, setEndings] = useState<BattleReport[]>([]);
+  const seenEndings = useRef<Set<string>>(new Set());
+  /** This turn went through the battle screen, so the landed turn's endings are shown too. */
+  const fought = useRef(false);
+
   const say = useCallback((text: string, tone: Message['tone'], color?: number) => {
     setMessages((prev) => [...prev, { id: nextMessageId++, text, tone, color }].slice(-FEED_CAP));
   }, []);
@@ -113,6 +126,10 @@ export function useGame() {
     const stored = fresh ? [] : revive(await feedStore.load(key));
     setMessages(stored);
     setFeedKey(key);
+    // Endings belong to the campaign they were fought in.
+    setEndings([]);
+    seenEndings.current.clear();
+    fought.current = false;
   }, []);
 
   // Written a moment after the feed settles rather than on every line: an end
@@ -358,25 +375,25 @@ export function useGame() {
     [guard, say, sayWithArt, nameOf],
   );
 
-  const endTurn = useCallback(
-    () =>
-      guard(async () => {
-        spokenLive.current.clear();
-        const outcome = await api.endTurn();
-        say(`── Turn ${outcome.briefing.turn} ──`, 'system');
-        // What the Rim did on its own, first: it is the one thing this turn
-        // nobody chose, and a card is what keeps it from scrolling past.
-        for (const event of outcome.briefing.events.filter((e) => !e.ongoing)) {
-          setMessages((prev) =>
-            [...prev, { id: nextMessageId++, text: event.text, tone: 'system' as const, event }].slice(-FEED_CAP),
-          );
-        }
-        say(
-          outcome.applied > 0
-            ? `Applied ${outcome.applied} declared action${outcome.applied === 1 ? '' : 's'}.`
-            : 'You declared nothing this turn.',
-          'system',
-        );
+
+  const queueEndings = useCallback(
+    (settled: readonly BattleReport[]) => {
+      const fresh = unseenEndings(settled, seenEndings.current);
+      if (fresh.length === 0) return;
+      for (const b of fresh) {
+        seenEndings.current.add(b.id);
+        const e = endingOf(b);
+        say(`${b.systemName}: ${e.headline}. ${e.lines.join(' ')}`.trim(), 'brief');
+      }
+      setEndings((prev) => [...prev, ...fresh]);
+    },
+    [say],
+  );
+
+  /** What an end of turn, or a battle choice that finished it, has to say. */
+  const tell = useCallback(
+    (outcome: TurnOutcomeResponse) => {
+      const reactions = () => {
         for (const r of outcome.reactions) {
           // Already said, as it landed. Only a client that missed the stream —
           // a dropped connection, a reload mid-turn — falls through to here.
@@ -391,9 +408,61 @@ export function useGame() {
           }
         }
         for (const r of outcome.rejections) say(`rejected [${r.code}] ${r.message}`, 'error');
-      }),
-    [guard, say],
+      };
+      if (outcome.combat) {
+        reactions();
+        queueEndings(outcome.combat.settled);
+        if (outcome.combat.need.what === 'parley') {
+          say(`Battle over ${outcome.combat.siteName}.`, 'brief');
+        }
+        fought.current = true;
+        return;
+      }
+      if (fought.current) {
+        fought.current = false;
+        queueEndings(outcome.briefing.battles);
+      }
+      say(`── Turn ${outcome.briefing.turn} ──`, 'system');
+      // What the Rim did on its own, first: it is the one thing this turn
+      // nobody chose, and a card is what keeps it from scrolling past.
+      for (const event of outcome.briefing.events.filter((e) => !e.ongoing)) {
+        setMessages((prev) =>
+          [...prev, { id: nextMessageId++, text: event.text, tone: 'system' as const, event }].slice(-FEED_CAP),
+        );
+      }
+      say(
+        outcome.applied > 0
+          ? `Applied ${outcome.applied} declared action${outcome.applied === 1 ? '' : 's'}.`
+          : 'You declared nothing this turn.',
+        'system',
+      );
+      reactions();
+    },
+    [say, queueEndings],
   );
+
+  const endTurn = useCallback(
+    () =>
+      guard(async () => {
+        spokenLive.current.clear();
+        // The player's battles stop the turn for the battle screen.
+        tell(await api.endTurn(true));
+      }),
+    [guard, tell],
+  );
+
+  /** One choice in the battle the turn stopped at. */
+  const battle = useCallback(
+    (order: BattleOrderRequest) =>
+      guard(async () => {
+        fought.current = true;
+        tell(await api.battle(order));
+      }),
+    [guard, tell],
+  );
+
+  /** The ending on screen has been read. */
+  const dismissEnding = useCallback(() => setEndings((prev) => prev.slice(1)), []);
 
   const discard = useCallback(
     (index?: number) =>
@@ -593,6 +662,9 @@ export function useGame() {
     resume,
     act,
     endTurn,
+    battle,
+    endings,
+    dismissEnding,
     discard,
     cheat,
     organise,

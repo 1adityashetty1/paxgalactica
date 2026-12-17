@@ -9,6 +9,8 @@ import {
   SettingsUpdateSchema,
   TalkRequestSchema,
   AdvisorRequestSchema,
+  BattleOrderRequestSchema,
+  EndTurnRequestSchema,
   DeleteSaveRequestSchema,
   OrganiseRequestSchema,
 } from '../api/contract.js';
@@ -125,7 +127,12 @@ async function route(
   }
 
   if (method === 'POST' && path === ROUTES.endturn) {
-    return ok(await session.endTurn());
+    const { fight } = parseBody(EndTurnRequestSchema, body ?? {});
+    return ok(await session.endTurn(fight));
+  }
+
+  if (method === 'POST' && path === ROUTES.battle) {
+    return ok(await session.battle(parseBody(BattleOrderRequestSchema, body)));
   }
 
   if (method === 'POST' && path === ROUTES.cheat) {

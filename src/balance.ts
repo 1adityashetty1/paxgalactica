@@ -109,7 +109,9 @@ export function runBalance(
       state = applied.state;
     }
     const logBefore = state.eventLog.length;
-    const ticked = tickTurn(state, legacy);
+    // Every power here is a bot, the seed's player included, so every battle
+    // is fought as two bots fight one: in a single exchange.
+    const ticked = tickTurn(state, { ...legacy, battleRules: { ...legacy.battleRules, roundedBattles: false } });
     state = ticked.state;
     const calls = state.eventLog
       .slice(logBefore)

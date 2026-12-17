@@ -5,6 +5,9 @@ import { createSeedState } from '../src/seed/scenario.js';
 import { changedHands, totalLosses, type BattleReport } from '../src/domain/battle.js';
 import type { WarEthic, WorldState } from '../src/domain/state.js';
 
+/** These pin the single exchange: the rule for every battle the player is not in. */
+const ONE_EXCHANGE = { battleRules: { roundedBattles: false } };
+
 /**
  * `resolveBattle` computed the roll, both modifiers, the powers the 2:1 test
  * compares, the dug-in garrison and the assault total — and flattened all of it
@@ -44,7 +47,7 @@ function fight(
   let s = issued.state;
   let battles: BattleReport[] = [];
   for (let i = 0; i < 8 && s.pendingOrders.length > 0; i++) {
-    const tick = tickTurn(s);
+    const tick = tickTurn(s, ONE_EXCHANGE);
     s = tick.state;
     if (tick.report.battles.length > 0) battles = tick.report.battles;
   }
@@ -106,7 +109,7 @@ describe('a battle is a record, not a sentence', () => {
     let s = issued.state;
     let sawBattle = false;
     for (let i = 0; i < 4 && s.pendingOrders.length > 0; i++) {
-      const tick = tickTurn(s);
+      const tick = tickTurn(s, ONE_EXCHANGE);
       s = tick.state;
       if (tick.report.battles.length > 0) sawBattle = true;
     }
