@@ -515,7 +515,6 @@ function draw(type: WorldType): WorldPixels {
 
 /** A world's face, 32×32; `null` is space. */
 export type WorldPixels = Grid;
-export type WorldRun = PixelRun;
 
 /** One world's face. Cached: the result is shared, so callers must not mutate it. */
 export const worldPixels = memo(draw);

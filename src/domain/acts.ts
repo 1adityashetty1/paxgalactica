@@ -201,7 +201,6 @@ export const REGARD_BECAUSE = {
   aid: 6,
 } as const;
 export type RegardReason = keyof typeof REGARD_BECAUSE;
-export const REGARD_REASONS = Object.keys(REGARD_BECAUSE) as RegardReason[];
 
 /** Credits a point of regard costs when it is bought, and the most one gift buys. */
 export const GIFT_RATE = 20;

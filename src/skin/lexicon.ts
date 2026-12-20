@@ -288,12 +288,6 @@ export function forceWord(force: ForceTerm, n = 1, alt = false): string {
   return termWord(active.forces[force], n, alt);
 }
 
-/** A roster's word for one of its people, singular or plural for `n`: "operative", "officers". */
-export function peopleWord(person: PeopleTerm, n = 1): string {
-  const w = active.people[person];
-  return one(n) ? w.word : w.plural;
-}
-
 /** A unit of account's word, singular or plural for `n`. */
 export function accountWord(account: AccountTerm, n = 2): string {
   const w = active.accounts[account];

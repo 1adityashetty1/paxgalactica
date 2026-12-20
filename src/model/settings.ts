@@ -33,8 +33,6 @@ import { ProviderIdSchema, type KeyedProvider, type ProviderId } from './provide
 export { KEYED_PROVIDERS, PROVIDER_IDS, ProviderIdSchema } from './provider-ids.js';
 export type { KeyedProvider, ProviderId } from './provider-ids.js';
 
-export const MODEL_TIER_NAMES = ['reasoning', 'narrative', 'flavor'] as const;
-
 /** A model id a player may route a tier to. Loose, because ids change shape between vendors. */
 const ModelIdSchema = z.string().regex(/^[\w.:/@-]{1,120}$/);
 

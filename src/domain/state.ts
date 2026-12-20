@@ -1043,10 +1043,6 @@ export function getSystem(s: WorldState, id: string): StarSystem | undefined {
   return s.systems.find((x) => x.id === id);
 }
 
-export function getOrder(s: WorldState, id: string): PendingOrder | undefined {
-  return s.pendingOrders.find((o) => o.id === id);
-}
-
 export function systemsOf(s: WorldState, factionId: string): StarSystem[] {
   return s.systems.filter((x) => x.controllerFactionId === factionId);
 }

@@ -197,14 +197,6 @@ export function loansFor(loans: Loan[], factionId: string): Loan[] {
   );
 }
 
-/** Live loans this faction has lent out. */
-export const loansOut = (loans: Loan[], lenderId: string): Loan[] =>
-  loans.filter((l) => isLoanLive(l) && l.lenderFactionId === lenderId);
-
-/** Live loans this faction is holding somebody else's property under. */
-export const loansIn = (loans: Loan[], borrowerId: string): Loan[] =>
-  loans.filter((l) => isLoanLive(l) && l.borrowerFactionId === borrowerId);
-
 /**
  * Whether an asset is out on loan right now.
  *

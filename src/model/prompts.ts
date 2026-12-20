@@ -43,8 +43,3 @@ export function loadPrompt(name: PromptName): string {
     );
   }
 }
-
-/** Test seam: force a reload after editing a prompt mid-session. */
-export function clearPromptCache(): void {
-  cache.clear();
-}

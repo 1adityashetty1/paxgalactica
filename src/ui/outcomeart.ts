@@ -11,7 +11,6 @@ import { memo, toRuns, type PixelRun, type Scene } from './pixels.js';
  */
 
 export { OUTCOME_H, OUTCOME_W };
-export type OutcomeRun = PixelRun;
 
 /** The rulings drawn as pixels. `negotiation` keeps its illustration file; the rest are text. */
 export const OUTCOME_ART_KINDS = ['refusal', 'defiance'] as const;

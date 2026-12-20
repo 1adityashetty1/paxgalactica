@@ -103,6 +103,11 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
   }
 }
 
+/** A body `readBody` refused: too large, bad gzip or bad JSON. */
+function badBody(res: ServerResponse, err: unknown): void {
+  sendJson(res, 400, { error: { code: 'bad_request', message: err instanceof Error ? err.message : 'Bad body.' } });
+}
+
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
@@ -178,11 +183,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return sendJson(res, result.status, result.body);
   }
   if (method === 'POST' && path === ROUTES.deleteSave) {
-    let body: unknown = {};
+    let body: unknown;
     try {
       body = await readBody(req);
-    } catch {
-      body = {};
+    } catch (err) {
+      return badBody(res, err);
     }
     const result = await dispatch(new GameSession(STORE), method, path, body);
     return sendJson(res, result.status, result.body);
@@ -193,9 +198,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
       try {
         body = await readBody(req);
       } catch (err) {
-        return sendJson(res, 400, {
-          error: { code: 'bad_request', message: err instanceof Error ? err.message : 'Bad body.' },
-        });
+        return badBody(res, err);
       }
     }
     const result = await dispatch(new GameSession(STORE), method, path, body);
@@ -215,9 +218,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     try {
       envelope = await readBody(req);
     } catch (err) {
-      return sendJson(res, 400, {
-        error: { code: 'bad_request', message: err instanceof Error ? err.message : 'Bad body.' },
-      });
+      return badBody(res, err);
     }
 
     const stream = openStream(req, res);

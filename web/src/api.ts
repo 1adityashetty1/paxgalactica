@@ -1,5 +1,6 @@
 import {
   ActionOutcomeSchema,
+  ChatReplySchema,
   AdvisorOutcomeSchema,
   ApiErrorSchema,
   CheatResultSchema,
@@ -425,7 +426,7 @@ export const api = {
   talk: (factionId: string, text: string, strike: string[] = []) =>
     call(
       ROUTES.talk(factionId),
-      { parse: (v: unknown) => v as { reply: string; costUsd: number } },
+      ChatReplySchema,
       { text, strike },
     ),
 

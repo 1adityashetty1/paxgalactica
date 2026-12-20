@@ -1,3 +1,4 @@
+import { isCampaignName } from '../engine/names.js';
 import type {
   ActionOutcomeResponse,
   AdvisorOutcomeResponse,
@@ -7,7 +8,7 @@ import type {
   TurnOutcomeResponse,
 } from '../api/contract.js';
 import type { EpilogueView } from '../engine/epilogue.js';
-import type { OrganiseRequest, SaveSummary } from '../api/contract.js';
+import type { ChatReply, OrganiseRequest, SaveSummary } from '../api/contract.js';
 import { outcomeKind } from '../api/contract.js';
 import { applyOps } from '../domain/reducer.js';
 import { observeOrders, worldAsSeenBy } from '../domain/intel.js';
@@ -47,7 +48,6 @@ import {
   ConcessionSchema,
   mergeConcessions,
   type Concession,
-  type Retraction,
 } from '../domain/diplomacy.js';
 import { withinBudget } from '../domain/leverage.js';
 import { say, slugWords, unitWord } from '../skin/lexicon.js';
@@ -641,7 +641,7 @@ export class GameSession {
     }
 
     const target = name ?? unpacked.manifest.name;
-    if (!/^[\w.-]+$/.test(target)) {
+    if (!isCampaignName(target)) {
       throw new ApiFailure(
         'bad_request',
         `The archive names its campaign "${target}", which is not a usable save name. Supply one.`,
@@ -1017,13 +1017,7 @@ export class GameSession {
     factionId: string,
     text: string,
     strike: readonly string[] = [],
-  ): Promise<{
-    reply: string;
-    concessions: Concession[];
-    retractions: Retraction[];
-    blockers: { concession: string; principle: string }[];
-    costUsd: number;
-  }> {
+  ): Promise<ChatReply> {
     const campaign = this.requirePlayable();
     const faction = getFaction(campaign.state, factionId);
     if (!faction) throw new ApiFailure('not_found', `No faction "${factionId}".`);

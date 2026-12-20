@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { isCampaignName } from './engine/names.js';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,7 +92,7 @@ try {
 
 const { manifest, save } = unpacked;
 const name = args.as ?? manifest.name;
-if (!/^[\w.-]+$/.test(name)) {
+if (!isCampaignName(name)) {
   fail(`"${name}" is not a usable save name. Use --as to supply one.`);
 }
 
