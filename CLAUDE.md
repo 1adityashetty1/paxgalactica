@@ -6009,8 +6009,8 @@ first already in kit in the doorway. Legs are drawn together throughout; a wide
 stance read as a different, squatter figure.
 **Free captains** — the squadron the event delivers, a battleship and two
 escorts, each in another navy's livery, burning in toward the System panel's own
-earthlike world. The battleship is `BATTLESHIP_GLYPH` (shared with `ShipIcon`
-the way the escort's is) at 26 pixels, a capital beside 14-pixel escorts. A
+earthlike world. The battleship is `BATTLESHIP_GLYPH`, the row icon's outline
+before the battle-screen sprites, at 26 pixels, a capital beside 14-pixel escorts. A
 third escort was tried in its place and rejected: the art should match the
 event, not the other way round. Every hull is shaded lit above and dark below,
 and each livery carries an accent — a crimson band, a yellow nose, rust wings —
@@ -7603,6 +7603,18 @@ the battle is settled:
 - **`BattleStage`** draws both sides in their bands, the defence with the
   world behind it. While drawing up, each class of the player's is a button
   that moves it to the next band.
+- **Each class is a sprite there** (`src/ui/art/units.ts`, `UnitSprite`): 48×24,
+  one frame for every class, nosed toward the enemy. Plating is steel leaning
+  toward the power's colour, with accents in the colour itself, and a blue
+  power's canopies are amber so they do not vanish into its plating. The
+  battleship carries a railgun turret and a low railgun forward, the torpedo
+  boat its torpedoes on pylons, the lifter an open bay of soldiers over a
+  lowered ramp, the freighter stacked containers, the listener a dish with its
+  feed on an arm, the courier the officer's star. The row icons everywhere else
+  are the same sprite averaged down to the row's size at the screen's own pixel
+  density (`unitIcon`, `UnitIcon`, `HullIcon`), so a row and the stage show one
+  ship. One-colour outlines traced from the sprites were tried first: five of
+  the seven classes could not be told apart at 12px.
 - **`BattlePanel`** asks for whatever the stop needs: the parley's terms, the
   opening, a round's posture, fire, reserve and withdrawal, or take or hold.
 - **`src/ui/battlescreen.ts`** holds all of it as data, and is tested.
@@ -9552,8 +9564,9 @@ writing one down. Fixtures and hand-built batches want the input type.
 - New hull class? Add it to `HULL_CLASSES` and `HULL_SPEC`, write the key into
   `TypedStackSchema` (a `z.record` keyed by the enum is exhaustive in Zod 4 and
   would put four keys on every stack in every save — `STACK_KEYS` is pinned
-  against `HULL_CLASSES` so the two cannot drift), give it a glyph in
-  `BattleIcons.tsx` and a `case` in `HullIcon`, a line in `JOB` in
+  against `HULL_CLASSES` so the two cannot drift), give it a sprite in
+  `DESIGNS` in `src/ui/art/units.ts` (the typecheck asks for it), which is
+  also its row icon, a line in `JOB` in
   `src/ui/helptext.ts` (the typecheck asks for it), and state its price in
   `prompts/resolution.md` — `tests/prompt-drift.test.ts` checks that the price
   quoted is the price charged.

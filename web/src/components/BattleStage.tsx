@@ -18,7 +18,8 @@ import {
   positionsOf,
 } from '../../../src/ui/battlescreen.js';
 import { ansi256ToHex, NEUTRAL } from '../color.js';
-import { GarrisonIcon, HullIcon, StackGlyphs } from './BattleIcons.js';
+import { GarrisonIcon } from './BattleIcons.js';
+import { UnitSprite } from './UnitSprite.js';
 import { WorldSprite } from './WorldSprite.js';
 
 /**
@@ -160,6 +161,7 @@ function Band({
       {rows.length === 0 && <span className="bs-empty">—</span>}
       {rows.map(({ c, at }) => {
         const colour = ansi256ToHex(getFaction(state, c.factionId)?.displayColor ?? 0) || NEUTRAL;
+        const facing = side === 'attack' ? 'right' : 'left';
         return (
           <div key={c.factionId} className="bs-contingent" style={{ color: colour }}>
             {editable ? (
@@ -173,12 +175,17 @@ function Band({
                   }`}
                   onClick={() => onMove(hull, nextBand(band, side))}
                 >
-                  <HullIcon hull={hull} />
+                  <UnitSprite kind={hull} colour={colour} count={at[band][hull] ?? 0} facing={facing} />
                   <span className="ob-count">×{at[band][hull]}</span>
                 </button>
               ))
             ) : (
-              <StackGlyphs stack={at[band]} />
+              classesIn(at[band]).map((hull) => (
+                <span key={hull} className="bs-class bs-class-fixed" title={countUnits(hull, at[band][hull] ?? 0)}>
+                  <UnitSprite kind={hull} colour={colour} count={at[band][hull] ?? 0} facing={facing} />
+                  <span className="ob-count">×{at[band][hull]}</span>
+                </span>
+              ))
             )}
           </div>
         );

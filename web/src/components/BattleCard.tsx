@@ -8,7 +8,7 @@ import {
 import type { WorldState } from '../../../src/domain/state.js';
 import { getFaction } from '../../../src/domain/state.js';
 import { ansi256ToHex, NEUTRAL } from '../color.js';
-import { CommanderIcon, GarrisonIcon, ShipIcon, StackGlyphs } from './BattleIcons.js';
+import { CommanderIcon, GarrisonIcon, StackGlyphs } from './BattleIcons.js';
 import { subtractStack, type ShipStack } from '../../../src/domain/hulls.js';
 import { liveMeanings } from '../../../src/skin/lexicon.js';
 
@@ -52,19 +52,11 @@ function Side({
   );
 }
 
-/** One `<icon> x N` pair. The unit of the order of battle. */
-function Strength({
-  kind,
-  count,
-  label,
-}: {
-  kind: 'ship' | 'garrison';
-  count: number;
-  label: string;
-}) {
+/** The garrison's `<icon> x N` pair; hulls are drawn by `StackGlyphs`. */
+function Strength({ count, label }: { count: number; label: string }) {
   return (
     <span className="ob-strength" title={`${count} ${label}`}>
-      {kind === 'ship' ? <ShipIcon /> : <GarrisonIcon />}
+      <GarrisonIcon />
       <span className="ob-count">×{count}</span>
     </span>
   );
@@ -98,9 +90,9 @@ function ObRow({
     <div className="ob-row" style={{ color: colour }}>
       <span className="ob-name">{name}</span>
       <span className="ob-units">
-        {ships > 0 && <StackGlyphs stack={stack ?? {}} fallback={ships} />}
+        {ships > 0 && <StackGlyphs stack={stack ?? {}} fallback={ships} colour={colour} />}
         {garrison !== undefined && garrison > 0 && (
-          <Strength kind="garrison" count={garrison} label="garrison batteries" />
+          <Strength count={garrison} label="garrison batteries" />
         )}
         {officers.map((o) => (
           <span key={o.name} className="ob-strength" title={o.label}>

@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { OUTCOME_ART_KINDS, RIM_ART_KINDS, outcomePixels, rimEventPixels } from '../src/ui/outcomeart.js';
 import { worldPixels } from '../src/ui/worlds.js';
 import { BATTLESHIP_GLYPH, ESCORT_GLYPH, rasterise } from '../src/ui/glyphs.js';
+import { unitIcon, unitSprite } from '../src/ui/art/units.js';
+import { HULL_CLASSES } from '../src/domain/hulls.js';
 import { WORLD_TYPES } from '../src/domain/state.js';
 
 /**
@@ -28,6 +30,14 @@ function current(): Record<string, string> {
     out[`glyph:battleship:${size}`] = hash(
       rasterise([BATTLESHIP_GLYPH.hull, BATTLESHIP_GLYPH.turret, BATTLESHIP_GLYPH.gun, BATTLESHIP_GLYPH.drive], size),
     );
+  }
+  // Ship sprites in a blue and a red, since a blue power's canopies are amber.
+  for (const h of HULL_CLASSES) {
+    for (const colour of ['#5fafd7', '#d75f5f']) out[`sprite:${h}:${colour}`] = hash(unitSprite(h, colour));
+  }
+  // Row icons, averaged down at the two sizes a 2x display asks for.
+  for (const h of HULL_CLASSES) {
+    for (const w of [24, 36]) out[`icon:${h}:${w}`] = hash(unitIcon(h, '#5fafd7', w));
   }
   return out;
 }

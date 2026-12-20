@@ -64,7 +64,7 @@ export function trace(points: readonly (readonly [number, number])[], step = 1):
   for (let i = 0; i < points.length - 1; i++) {
     const [x0, y0] = points[i]!;
     const [x1, y1] = points[i + 1]!;
-    const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    const steps = Math.max(1, Math.abs(x1 - x0), Math.abs(y1 - y0));
     for (let st = 0; st <= steps; st += step) {
       out.push([Math.round(x0 + ((x1 - x0) * st) / steps), Math.round(y0 + ((y1 - y0) * st) / steps)]);
     }

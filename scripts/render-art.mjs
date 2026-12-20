@@ -5,6 +5,8 @@ import { encodePng } from './png.mjs';
 import { OUTCOME_ART_KINDS, RIM_ART_KINDS, outcomePixels, rimEventPixels } from '../dist/ui/outcomeart.js';
 import { worldPixels } from '../dist/ui/worlds.js';
 import { battleshipStencil, escortStencil } from '../dist/ui/glyphs.js';
+import { unitSprite } from '../dist/ui/art/units.js';
+import { HULL_CLASSES } from '../dist/domain/hulls.js';
 import { WORLD_TYPES } from '../dist/domain/state.js';
 
 /**
@@ -28,6 +30,7 @@ const items = [
   ...WORLD_TYPES.map((t) => ['world', t, worldPixels(t)]),
   ...[14, 16].map((n) => ['ship', `escort-${n}`, stencil(escortStencil(n))]),
   ['ship', 'battleship-26', stencil(battleshipStencil(26))],
+  ...HULL_CLASSES.flatMap((h) => ['#5fafd7', '#d75f5f'].map((c) => ['sprite', `${h}-${c.slice(1)}`, unitSprite(h, c)])),
 ];
 
 const cards = [];
