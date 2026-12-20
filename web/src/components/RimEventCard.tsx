@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
 import type { BriefingEventView } from '../../../src/api/contract.js';
-import { OUTCOME_H, OUTCOME_W, hasRimArt, rimEventRuns } from '../../../src/ui/outcomeart.js';
+import { hasRimArt, rimEventPixels } from '../../../src/ui/outcomeart.js';
+import { PixelArt } from './PixelArt.js';
 
 /**
  * Something the Rim did on its own (item 124), as a card rather than a line.
@@ -15,9 +15,8 @@ import { OUTCOME_H, OUTCOME_W, hasRimArt, rimEventRuns } from '../../../src/ui/o
  * is the reducer's own sentence and is what actually happened. The card reads
  * whole with either, and never shows the flavour without the fact beneath it.
  *
- * **Art only where it has been approved.** Each kind gets a pixel scene once
- * the user has vetted it (see `docs/todo.md` 124); a kind without one is the
- * text treatment, which is exactly the fallback `OutcomeArt` keeps.
+ * **Art only where it has been approved.** A kind without a vetted scene is
+ * the text card alone.
  */
 export function RimEventCard({
   event,
@@ -50,27 +49,8 @@ export function RimEventCard({
   );
 }
 
-/**
- * The picture for one kind of event, drawn from `src/ui/outcomeart.ts` the way
- * refusal and defiance are. A kind with no approved scene renders nothing at
- * all, never a grey slab or a broken image. `crispEdges` is what keeps it
- * pixel art at any size.
- */
+/** The event's scene (`src/ui/art/rim.ts`), or nothing for a kind without one. */
 function RimEventArt({ kind, alt }: { kind: BriefingEventView['kind']; alt: string }) {
-  const runs = useMemo(() => (hasRimArt(kind) ? rimEventRuns(kind) : null), [kind]);
-  if (!runs) return null;
-  return (
-    <svg
-      className="outcome-art rim-art"
-      viewBox={`0 0 ${OUTCOME_W} ${OUTCOME_H}`}
-      preserveAspectRatio="xMidYMid meet"
-      shapeRendering="crispEdges"
-      role="img"
-      aria-label={alt}
-    >
-      {runs.map((r) => (
-        <rect key={`${r.y}-${r.x}`} x={r.x} y={r.y} width={r.width} height={1} fill={r.colour} />
-      ))}
-    </svg>
-  );
+  if (!hasRimArt(kind)) return null;
+  return <PixelArt id={`rim:${kind}`} grid={() => rimEventPixels(kind)} alt={alt} className="outcome-art pixel-art rim-art" />;
 }

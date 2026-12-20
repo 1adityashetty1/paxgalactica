@@ -508,14 +508,14 @@ button.chip:hover { background: #262c37; color: var(--text); }
   border: 1px solid var(--line);
   opacity: 0.92;
 }
-/* The drawn pair is already in the panel's own palette, so it needs neither
-   the knock-down nor the crop: `object-fit` does nothing to an SVG, and dimming
-   art built from these greys only makes it muddy. `image-rendering` is belt and
-   braces beside `shapeRendering` on the element — some engines resample an
-   `<svg>` when it is scaled by CSS rather than by its viewBox. */
-svg.outcome-art {
+/* Drawn scenes are already in the panel's palette, so no knock-down, and the
+   frame is exactly theirs, so no crop. 192px is three art pixels to one at
+   1x and six at 2x, so every row is the same height. */
+.outcome-art.pixel-art {
+  max-width: 192px;
+  height: auto;
+  object-fit: fill;
   opacity: 1;
-  image-rendering: pixelated;
 }
 /* Refusal and defiance are your own institutions; negotiation is somebody
    else's assent. Edging them the way `.msg.refusal` is edged keeps the
@@ -525,7 +525,6 @@ svg.outcome-art {
 /* The world said no, and the turn said no. Neither is your institutions
    objecting, so neither takes the refusal red. */
 .outcome-art.inadmissible { border-left: 2px solid var(--line); }
-.outcome-art\.out-of-actions,
 .outcome-art.out-of-actions { border-left: 2px solid var(--dim, #666); }
 
 /* ---- the Rim's own events (item 124) ---- */
@@ -798,7 +797,7 @@ svg.outcome-art {
 .world-head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 6px; }
 .world-head h3 { margin: 0 0 2px; }
 .world-head .meta { margin: 0; }
-.world-sprite { flex: 0 0 auto; image-rendering: pixelated; }
+.world-sprite { flex: 0 0 auto; }
 
 /* A toll is a fact about a place: one ring, two directions, colour carries
    which. Gold rather than red for paying, because the contested ring is

@@ -71,3 +71,29 @@ export function rasterise(polys: readonly Polygon[], size: number, box = 24, cov
     }),
   );
 }
+
+/**
+ * The escort as a character stencil at `n` pixels, nosed right: `w` wing, `#`
+ * hull, `D` drive, `.` empty. 14 is the smallest size that keeps its pointed
+ * nose, 16 the smallest at which its swept wings stay wings.
+ */
+export function escortStencil(n: number): string[] {
+  const all = rasterise([ESCORT_GLYPH.hull, ...ESCORT_GLYPH.wings, ESCORT_GLYPH.drive], n);
+  const hull = rasterise([ESCORT_GLYPH.hull], n);
+  const drive = rasterise([ESCORT_GLYPH.drive], n);
+  return all.map((row, r) =>
+    row.map((on, c) => (!on ? '.' : drive[r]![c] ? 'D' : hull[r]![c] ? '#' : 'w')).join(''),
+  );
+}
+
+/** The battleship as a character stencil: `#` hull, `t` turret, `g` gun, `D` drive. */
+export function battleshipStencil(n: number): string[] {
+  const b = BATTLESHIP_GLYPH;
+  const all = rasterise([b.hull, b.turret, b.gun, b.drive], n);
+  const hull = rasterise([b.hull], n);
+  const drive = rasterise([b.drive], n);
+  const gun = rasterise([b.gun], n);
+  return all.map((row, r) =>
+    row.map((on, c) => (!on ? '.' : drive[r]![c] ? 'D' : hull[r]![c] ? '#' : gun[r]![c] ? 'g' : 't')).join(''),
+  );
+}

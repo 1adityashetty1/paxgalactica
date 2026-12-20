@@ -49,6 +49,7 @@ strictly more setup to solve a problem Node already solves.
 | `pnpm fleetlab [atk] [def]` | which fleet composition wins, at equal credits |
 | `pnpm fleetlab --rounds` | the battle in rounds: does each class win its fight, does the opening matter, does a reserve pay, and does the single roll agree |
 | `pnpm doctor` | full setup check — runtime, deps, binary, auth, port |
+| `node scripts/render-art.mjs [dir]` | every pixel-art scene, world and ship stencil as PNG at 1× and 6×, with a contact sheet, into `dist/art/` (after `pnpm -s build`) — how art is put in front of the user for approval; `tests/art-snapshot.test.ts` pins every approved picture pixel for pixel |
 | `pnpm app:macos` | build `dist-app/Pax Galactica.app`: the packed game, the official Node runtime and the Claude binary in one Mac app that starts the server and opens the browser, and stops it on Quit. Saves go to `~/.paxgalactica/saves`, the log to `~/Library/Logs/Pax Galactica.log`. The icon is drawn by `scripts/draw-app-icon.mjs` from the game's own sprites |
 | `node scripts/bughunt-scan.mjs <campaign>` | the mechanical half of a bug hunt: replays a played campaign and lists raw ids, bad plurals, spliced sentences, rejections by code, double payments, drift charged on an act, failed model calls — each with its turn and evidence |
 | `node scripts/bughunt-gate.mjs [--record]` | what a bug-hunt round must pass before it is pushed: the three typechecks, the suite, and every `saves/bughunt*` replaying with no more rejections than the recorded baseline and every state machine keeping its rules at every step (`watchMachines`) |
@@ -5966,7 +5967,7 @@ A card keeps its flavour line when the next turn's briefing replaces the one it
 arrived on, because the line is written onto the feed message itself.
 
 **Art only where the user approved it.** Each kind gets a pixel scene drawn in
-`src/ui/outcomeart.ts` — rendered at feed size and larger and approved by eye
+`src/ui/art/rim.ts` — rendered at feed size and larger and approved by eye
 before it is committed, one at a time (`docs/todo.md` 124). `RIM_ART_KINDS`
 lists the approved ones; `RimEventArt` renders nothing for any other kind, the
 fallback `OutcomeArt` keeps. All ten are approved: **ion storm** — a storm cloud with
@@ -8947,7 +8948,7 @@ component is logic nothing checks.
   their own institutions and being charged for it rather than a collapse in
   polling.
 
-  They are now drawn in `src/ui/outcomeart.ts`: **refusal is the order itself,
+  They are now drawn in `src/ui/art/outcomes.ts`: **refusal is the order itself,
   stamped** — letterhead, body text, a seal at the foot, a signature line it was
   never signed on, and a band driven across the page and off both edges — and
   **defiance is a line falling off a chart**, with a smile at the top of the
