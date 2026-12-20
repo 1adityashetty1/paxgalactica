@@ -187,6 +187,7 @@ table.lexicon tr.reach td { background: #0e1117; padding: 8px 10px 12px; }
 /* words: one family as a table, core ids down the side */
 .family-scroll { overflow-x: auto; }
 table.family { border-collapse: collapse; min-width: 100%; }
+table.family th.optional { font-style: italic; }
 table.family th { text-align: left; color: var(--dim); font-weight: 400; padding: 4px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 table.family td { padding: 2px 4px; border-bottom: 1px solid #161a22; vertical-align: top; }
 table.family td.core-id { white-space: nowrap; padding-right: 10px; }
@@ -201,7 +202,7 @@ table.family tr.role-first td { border-top: 1px solid var(--line); }
 .cell.focused { outline: 1px solid var(--accent); }
 
 /* preview */
-.preview-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.preview-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; align-items: start; }
 .preview-grid h3 { margin-top: 10px; display: flex; gap: 8px; align-items: center; }
 .preview-grid h3 input { flex: 1; font-weight: 400; max-width: 520px; }
 .pv-row { line-height: 1.6; white-space: nowrap; }

@@ -1,20 +1,20 @@
-import { SkinSchema, coreSlotsOf, skinViolations, type Skin } from '../schema.js';
+import { checkSkin, coreSlotsOf, type Skin } from '../schema.js';
 import { createSeedState } from '../../seed/scenario.js';
 import { flatten } from './keys.js';
 import type { SkinDraft } from './draft.js';
 import { renamePattern, termsIn, type Resolved, type ResolvedEntry } from './resolve.js';
-import type { SkinSurface } from './surface.js';
+import { pathOf, type SkinSurface } from './surface.js';
 
 /**
  * What a draft gets wrong, stated where it can be fixed.
  *
- * **The game's own rules first.** The composed skin goes through `SkinSchema`
- * and `skinViolations` against the core's slots — exactly what the game would
- * refuse — and each finding is pinned to the entry it is about where that can
- * be told. The studio adds only what those cannot see because they read a
- * finished skin rather than a draft: overrides gone stale, renamed names left
- * in hand-written text, and two worlds or powers a player could not tell
- * apart.
+ * **The game's own rules first.** The composed skin goes through `checkSkin`
+ * (`SkinSchema`, then `skinViolations` against the core's slots), which is
+ * exactly what the game would refuse, and each finding is pinned to the entry
+ * it is about where that can be told. The studio adds only what those cannot
+ * see because they read a finished skin rather than a draft: overrides gone
+ * stale, renamed names left in hand-written text, and two places or powers a
+ * player could not tell apart.
  *
  * - `error` — the game would refuse the skin.
  * - `warn` — it would load and something would read wrong.
@@ -46,27 +46,25 @@ export function checkDraft(draft: SkinDraft, surface: SkinSurface, resolved: Res
   };
 
   /* --- The game's rules ---------------------------------------------- */
-  const parsed = SkinSchema.safeParse(skin);
-  if (!parsed.success) {
-    for (const issue of parsed.error.issues) {
-      const path = issue.path.map(String);
-      // The deepest path that is an entry, so a bad item in a list lands on the list.
-      let key: string | null = null;
-      for (let n = path.length; n > 0 && key === null; n--) {
-        const k = path.slice(0, n).join('.');
-        if (surface.byKey.has(k)) key = k;
-      }
-      const label = key ? surface.byKey.get(key)!.label : path.join('.');
-      push('error', 'schema', key, `${label}: ${issue.message}`);
+  // `checkSkin` parses before it checks: a skin without the schema's shape
+  // returns its schema issues as "path: message" and stops there, and only a
+  // parsed skin goes on to `skinViolations`.
+  const checked = checkSkin(skin, coreSlots());
+  for (const message of checked.issues) {
+    if (checked.skin === null) {
+      const at = message.indexOf(': ');
+      const path = at < 0 ? '' : message.slice(0, at);
+      const key = entryAt(path, surface);
+      const label = key ? surface.byKey.get(key)!.label : path;
+      push('error', 'schema', key, `${label}: ${at < 0 ? message : message.slice(at + 2)}`);
+    } else {
+      push('error', 'violation', keyForViolation(message, surface, resolved), message);
     }
-  }
-  for (const v of skinViolations(skin, coreSlots())) {
-    push('error', 'violation', keyForViolation(v, surface, resolved), v);
   }
 
   /* --- Shape the schema reads as fine but a player would not ---------- */
   for (const r of resolved.values()) {
-    if (typeof r.value === 'string' && r.value.trim() === '' && r.entry.kind !== 'choice') {
+    if (typeof r.value === 'string' && r.value.trim() === '' && r.entry.kind !== 'choice' && !r.entry.optional) {
       push('error', 'empty', r.entry.key, `${r.entry.label} is empty.`);
     }
     if (Array.isArray(r.value) && r.entry.key.endsWith('.family')) {
@@ -126,6 +124,26 @@ export function checkDraft(draft: SkinDraft, surface: SkinSurface, resolved: Res
 
   const rank: Record<IssueLevel, number> = { error: 0, warn: 1, info: 2 };
   return issues.sort((a, b) => rank[a.level] - rank[b.level]);
+}
+
+/**
+ * The entry a schema path is about: the deepest one it names, so a bad item
+ * in a list lands on the list. A path arrives joined with dots, its segments
+ * unescaped; an entry's key escapes a dot inside a segment, so entries are
+ * matched by their unescaped path.
+ */
+const rawIndex = new WeakMap<SkinSurface, Map<string, string>>();
+function entryAt(path: string, surface: SkinSurface): string | null {
+  let index = rawIndex.get(surface);
+  if (!index) {
+    index = new Map(surface.entries.map((e) => [pathOf(e.key).join('.'), e.key]));
+    rawIndex.set(surface, index);
+  }
+  for (let p = path; p !== ''; p = p.includes('.') ? p.slice(0, p.lastIndexOf('.')) : '') {
+    const key = index.get(p);
+    if (key) return key;
+  }
+  return null;
 }
 
 /**

@@ -111,36 +111,36 @@ export const FAMILY_ROLES: Readonly<Record<string, FamilyRoles>> = {
     label: 'Places',
     says: 'Words for where things are. No op names them.',
     groups: [
-      g('node', 'a place on the map', ['world', 'system']),
-      g('route', 'what joins two places, and a turn spent on one', ['lane', 'hyperlane', 'jump']),
-      g('region', 'a stretch of the map, up to the whole of it', ['sector', 'rim', 'space', 'galaxy']),
-      g('hub', 'a place worth more than the rest', ['hub']),
-      g('presence', 'being somewhere without holding it, and holding it', ['orbit', 'garrison']),
-      g('works', 'where units are made', ['yards', 'shipyard', 'berth']),
+      g('node', 'a place on the map', ['node']),
+      g('route', 'what joins two nodes, and one move along it', ['route', 'step']),
+      g('region', 'a group of nodes, the whole board, and a power’s own part of it', ['region', 'map', 'territory']),
+      g('hub', 'a node worth more than the rest', ['hub']),
+      g('presence', 'being over a node without holding it, and the troops dug in on it', ['presence', 'defence']),
+      g('works', 'where units are made, and one slot of it', ['works', 'capacity']),
     ],
   },
   forces: {
     label: 'Forces',
     says: 'Words for armed force in general, by what each does.',
     groups: [
-      g('one unit', 'a single unit, of any role', ['hull', 'ship', 'warship']),
-      g('a body', 'units together', ['fleet', 'squadron', 'navy']),
+      g('one unit', 'a unit of any role, and one that fights', ['unit', 'fighter']),
+      g('a body', 'units together, and all of a power’s', ['group', 'force']),
       g('its people', 'who serves in it', ['crew']),
-      g('its load', 'what it carries', ['cargo']),
-      g('its strike', 'what the strike role fires', ['salvo', 'torpedo']),
-      g('its passage', 'a force on the move', ['voyage']),
+      g('its load', 'what it carries', ['goods']),
+      g('its strike', 'what the strike role fires, and what it fires with', ['volley', 'munition']),
+      g('its passage', 'a force on the move', ['march']),
     ],
   },
   people: { label: 'People', says: 'The people the game keeps on rosters.', groups: [] },
   verbs: {
     label: 'Movement',
     says: 'What a force does, in the four forms a sentence needs.',
-    groups: [g('move', 'go along a route', ['sail']), g('take ground', 'put troops on it', ['land'])],
+    groups: [g('move', 'go along a route', ['move']), g('take ground', 'put troops on it', ['disembark'])],
   },
   accounts: {
     label: 'Money and measure',
     says: 'What every price is paid in, and what every force is measured in.',
-    groups: [g('money', 'what a price is paid in', ['credits']), g('size', 'what a force is measured in', ['tons'])],
+    groups: [g('money', 'what a price is paid in', ['money']), g('size', 'what a force is measured in', ['size'])],
   },
 };
 
@@ -165,6 +165,16 @@ export function grouped(family: string, rows: readonly string[]): { role: string
 export function roleOf(family: string, id: string): string {
   return FAMILY_ROLES[family]?.groups.find((grp) => grp.members.includes(id))?.role ?? id;
 }
+
+/** What a slot's optional second word is for, said where it is edited. */
+export const ALT_NOTE =
+  'A second word is optional: some roles read better with two (one in a story, one in a ruling). Left empty, the main word is used in both places.';
+
+/** Column names for a lexicon entry's fields, where the field's own name would not say it. */
+export const FIELD_LABEL: Readonly<Record<string, string>> = {
+  'alt.word': 'second word',
+  'alt.plural': 'second plural',
+};
 
 /** A family's mechanical name. */
 export const familyLabel = (family: string): string => FAMILY_ROLES[family]?.label ?? family;
