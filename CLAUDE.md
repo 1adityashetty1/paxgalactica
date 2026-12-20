@@ -5978,7 +5978,9 @@ of lit metal is what makes a cone read as light rather than a smear.
 the fires have lit, before a contemporary garrison post flying the occupier's
 banner. It took four drafts: a ten-person crowd merged into a skyline, a castle
 put it in the wrong century, and a figure touching the post's wall flattened the
-distance between them.
+distance between them. Redrawn in the 2026-12-19 audit with firelight along
+each figure's top edge, because at feed size four black figures against a dark
+sky merged into slabs.
 **Border incident** — an escort each side of a buoyed border line, cool against
 warm, trading fire across it. The ships are the order of battle's own escort:
 `ESCORT_GLYPH` in `src/ui/glyphs.ts` is the one definition, rendered as SVG paths
@@ -5995,10 +5997,11 @@ colours turned left, drives burning red, trails leading back to the line they
 left. The same hull is the point: that is what makes it a mutiny and not an
 enemy. Drawn from the escort glyph at 14 pixels, the smallest that keeps its
 pointed nose; at 12 it was a bar.
-**Rich seam** — the ground cut away, a braced derrick on the surface, and its
-shaft striking a gold vein that runs the width of the frame. A cutaway because
-the event is underground; the first vein fattened under the drill into a heap,
-and the first derrick was too small to read as one.
+**Rich seam** — the ground cut away under a lattice derrick with a lit hut, its
+shaft striking a pocket of gold nuggets, and a mine cart on the surface heaped
+with ore. A cutaway because the event is underground. A vein running the width
+of the frame (the 2026-12-19 redraw replaced it) read as a line of fire, not as
+ore; the cart says wealth before anything else is read.
 **Volunteers** — the counterpart to unrest in the same language: the same
 contemporary post at dawn, door open and lit, the holder's own banner, and a
 queue of six people of different heights and skin tones on one ground line, the
@@ -6009,7 +6012,9 @@ escorts, each in another navy's livery, burning in toward the System panel's own
 earthlike world. The battleship is `BATTLESHIP_GLYPH` (shared with `ShipIcon`
 the way the escort's is) at 26 pixels, a capital beside 14-pixel escorts. A
 third escort was tried in its place and rejected: the art should match the
-event, not the other way round.
+event, not the other way round. Every hull is shaded lit above and dark below,
+and each livery carries an accent — a crimson band, a yellow nose, rust wings —
+because three flat greys read as one navy (2026-12-19 redraw).
 **Envoys of peace** — the border incident's counterpart, as volunteers is
 unrest's: the same buoyed line and the same two sides' escorts, closer, nothing
 fired, a white flag over each, and the buoys gone from red to green.

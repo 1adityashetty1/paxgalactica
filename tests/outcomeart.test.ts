@@ -314,24 +314,25 @@ describe('the mutiny', () => {
 describe('the rich seam', () => {
   const px = rimEventPixels('rich_seam');
   const GOLD = new Set(['#e8b33a', '#ffe08a', '#9a6b1c']);
+  const SURFACE_Y = 13;
 
-  it('runs a gold vein the width of the ground, below a rig in the sky', () => {
-    for (const x of [0, 20, 40, 63]) {
-      expect(px.some((row, y) => y > 14 && GOLD.has(row[x]!)), `column ${x}`).toBe(true);
-    }
+  it('is a pocket of gold underground, a rig on the surface, and a cart heaped with ore', () => {
+    const goldBelow = px.slice(SURFACE_Y).flat().filter((c) => GOLD.has(c)).length;
+    expect(goldBelow).toBeGreaterThan(60);
     // The rig stands above the surface.
-    expect(px.slice(0, 14).some((row) => row.includes('#8a94a3'))).toBe(true);
+    expect(px.slice(0, SURFACE_Y).some((row) => row.includes('#8a94a3'))).toBe(true);
+    // Ore heaped above the cart, on the surface to the right of the rig.
+    const cartGold = px.slice(0, SURFACE_Y).flatMap((row) => row.slice(40)).filter((c) => GOLD.has(c));
+    expect(cartGold.length).toBeGreaterThan(8);
   });
 
-  it('strikes the vein: the shaft reaches it, and the strike is the brightest thing there', () => {
-    const shaftBottom = Math.max(...px.map((row, y) => (row[31] === '#8a94a3' && y > 14 ? y : -1)));
-    const veinTop = Math.min(...px.map((row, y) => (y > 14 && GOLD.has(row[31]!) ? y : 99)));
-    // Nothing but the strike's light between the shaft's end and the gold.
-    for (let y = shaftBottom + 1; y < veinTop; y++) {
-      expect(['#fffbe8', '#ffe08a']).toContain(px[y]![31]);
-    }
-    expect(veinTop - shaftBottom).toBeLessThanOrEqual(3);
-    expect(px.flat().filter((c) => c === '#fffbe8').length).toBeGreaterThan(3);
+  it('strikes the gold: the shaft reaches the pocket, and the strike is the brightest thing there', () => {
+    const shaftBottom = Math.max(...px.map((row, y) => (row[20] === '#8a94a3' && y > SURFACE_Y ? y : -1)));
+    expect(shaftBottom).toBeGreaterThan(SURFACE_Y);
+    const near = px.slice(shaftBottom, shaftBottom + 4).flatMap((row) => row.slice(17, 25));
+    expect(near.some((c) => GOLD.has(c))).toBe(true);
+    // The white-hot strike sits right under the bit.
+    expect(px[shaftBottom + 1]!.slice(19, 23)).toContain('#fffbe8');
   });
 });
 
@@ -362,21 +363,20 @@ describe('the volunteers', () => {
 
 describe('the free captains', () => {
   const px = rimEventPixels('free_captains');
-  const count = (c: string) => px.flat().filter((v) => v === c).length;
+  const count = (cs: readonly string[]) => px.flat().filter((v) => cs.includes(v)).length;
+  // Each livery: hull, lit edge, shadow, and its accent.
+  const BATTLESHIP = ['#6e7480', '#a9b0bb', '#434852', '#b3372e', '#4a6a9a', '#6f8fbf'];
+  const OLIVE = ['#7a8a52', '#a9ba7a', '#4c5733', '#e8c23a', '#46522f'];
+  const GREY = ['#9aa3ae', '#d4dae1', '#5f6773', '#a85a2f'];
 
   it('is the squadron the event delivers: a battleship larger than two escorts', () => {
-    const battleship = count('#6e7480') + count('#5a6e8a');
-    const escortA = count('#6f7f58') + count('#3f4a30');
-    const escortB = count('#6b7584') + count('#8a4e2c');
-    expect(escortA).toBeGreaterThan(20);
-    expect(escortB).toBeGreaterThan(20);
-    expect(battleship).toBeGreaterThan(2 * Math.max(escortA, escortB));
+    expect(count(OLIVE)).toBeGreaterThan(20);
+    expect(count(GREY)).toBeGreaterThan(20);
+    expect(count(BATTLESHIP)).toBeGreaterThan(2 * Math.max(count(OLIVE), count(GREY)));
   });
 
   it('wears three liveries, not one navy\'s, and makes for the earthlike world', () => {
-    const hulls = ['#6e7480', '#6f7f58', '#6b7584'];
-    expect(new Set(hulls).size).toBe(3);
-    for (const h of hulls) expect(count(h)).toBeGreaterThan(0);
+    for (const accent of ['#b3372e', '#e8c23a', '#a85a2f']) expect(count([accent])).toBeGreaterThan(0);
     // Some of the world sprite is in frame on the right.
     const world = worldPixels('earthlike').flat().filter((c): c is string => c !== null);
     const right = px.flatMap((row) => row.slice(44));

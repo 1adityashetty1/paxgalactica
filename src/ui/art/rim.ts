@@ -77,6 +77,9 @@ const HAZE_GLOW = '#8a4a1c';
 const FIRE_SKY = '#4d2a1a';
 const FIRE_SKY_LOW = '#6a3518';
 const TORCH_HAFT = '#3b2416';
+/** Firelight on a figure's edge: bright against the high dark sky, dimmer low down. */
+const RIM_LIGHT = '#c0641e';
+const RIM_LIGHT_LOW = '#7a3a14';
 
 // The border, shared by border incident and envoys of peace
 const BORDER = '#4a5260';
@@ -128,6 +131,12 @@ const SEAM_DARK = '#9a6b1c';
 const RIG = '#8a94a3';
 const RIG_DARK = '#525b69';
 const SPARK = '#fffbe8';
+const PEBBLE = '#2a221d';
+const ORE_MATRIX = '#1c1714';
+const CART = '#5d6470';
+const CART_LIT = '#8790a0';
+const CART_DARK = '#3a3f48';
+const WHEEL = '#1e2228';
 
 // Volunteers
 const DAWN_HIGH = '#1b2740';
@@ -382,6 +391,16 @@ function unrest(): Scene {
     person(x, h, raised);
   }
 
+  // Firelight catching each figure's upper edge, so four people read as four
+  // and not as one dark mass against a dark sky.
+  const crowd = g.map((row) => row.map((c) => c === CROWD || c === TORCH_HAFT));
+  for (let y = 1; y < H; y++) {
+    for (let x = 1; x < 40; x++) {
+      if (!crowd[y]![x] || g[y]![x] !== CROWD) continue;
+      if (!crowd[y - 1]![x]) put(g, x, y, y < 24 ? RIM_LIGHT : RIM_LIGHT_LOW);
+    }
+  }
+
   // The flames, last, with their glow.
   for (const [fx, fy] of torches) {
     for (const [dx, dy] of [[-2, -1], [3, -1], [-2, -2], [3, -2], [-1, -4], [2, -4], [0, -5], [1, -5]] as const) {
@@ -483,61 +502,94 @@ function mutiny(): Scene {
 }
 
 /**
- * RICH SEAM — the ground cut away, a braced derrick on the surface, and its
- * shaft striking a gold vein that runs the width of the frame.
+ * RICH SEAM — the ground cut away under a drilling rig: its shaft runs down into
+ * a pocket of gold nuggets, and a cart on the surface is already heaped with
+ * ore. The cart says "wealth" before anything else is read; the pocket says
+ * where it came from.
  */
 function richSeam(): Scene {
   const g = scene();
-  const SURFACE_Y = 14;
-  rect(g, 0, 0, W - 1, SURFACE_Y - 1, NIGHT);
-  stars(g, [[4, 2], [15, 6], [48, 3], [58, 9], [42, 1], [9, 11]]);
+  const SKY = 12;
+  rect(g, 0, 0, W - 1, SKY, NIGHT);
+  stars(g, [[3, 2], [12, 6], [34, 1], [44, 3], [60, 2], [58, 9], [8, 10]], [[38, 7]]);
 
-  // Strata in uneven bands, so it reads as rock and not as stripes.
-  rect(g, 0, SURFACE_Y, W - 1, SURFACE_Y, SURFACE);
+  // Rock: uneven strata, flecked with darker stones so it reads as ground.
+  rect(g, 0, SKY + 1, W - 1, SKY + 1, SURFACE);
   for (let x = 0; x < W; x++) {
-    const wobble = Math.round(Math.sin(x / 6) * 1.2);
-    rect(g, x, SURFACE_Y + 1, x, 19 + wobble, STRATA_C);
-    rect(g, x, 20 + wobble, x, 30 + wobble, STRATA_B);
-    rect(g, x, 31 + wobble, x, H - 1, STRATA_A);
+    const wobble = Math.round(Math.sin(x / 7) * 1.3);
+    rect(g, x, SKY + 2, x, 17 + wobble, STRATA_C);
+    rect(g, x, 18 + wobble, x, 28 + wobble, STRATA_B);
+    rect(g, x, 29 + wobble, x, H - 1, STRATA_A);
+  }
+  for (const [x, y] of [[4, 14], [11, 20], [36, 15], [44, 21], [52, 17], [58, 26], [6, 31], [48, 32], [30, 33], [40, 28], [60, 13], [2, 24]] as const) {
+    rect(g, x, y, x + 1, y, PEBBLE);
   }
 
-  // The vein, ragged but even in thickness, with two branches and glints.
-  const veinAt = (x: number) => 26 + Math.round(Math.sin((x + 5) / 8) * 1.5);
-  for (let x = 0; x < W; x++) {
-    const c = veinAt(x);
-    const up = Math.sin(x * 1.7) > 0.3 ? 2 : 1;
-    const down = Math.sin(x * 2.3 + 1) > 0.2 ? 2 : 1;
-    rect(g, x, c - up, x, c + down, SEAM);
-    put(g, x, c - up, SEAM_LIT);
-    put(g, x, c + down, SEAM_DARK);
-  }
-  for (let k = 0; k <= 6; k++) put(g, 12 - k, veinAt(12) - 2 - Math.round(k * 0.7), SEAM);
-  for (let k = 0; k <= 5; k++) put(g, 50 + k, veinAt(50) + 2 + Math.round(k * 0.6), SEAM_DARK);
-  for (const [x, y] of [[6, 25], [19, 27], [44, 26], [56, 25], [25, 25]] as const) put(g, x, veinAt(x) + (y - 26), SPARK);
-
-  // The derrick: two legs spreading toward the platform, cross-braced.
-  const leftLeg = (y: number) => 31 - Math.round(((y - 2) * 4) / 10);
-  const rightLeg = (y: number) => 32 + Math.round(((y - 2) * 4) / 10);
-  rect(g, 25, SURFACE_Y - 1, 38, SURFACE_Y - 1, RIG_DARK);
-  for (let y = 2; y <= SURFACE_Y - 2; y++) {
-    put(g, leftLeg(y), y, RIG);
-    put(g, rightLeg(y), y, RIG);
-  }
-  for (const [y0, y1] of [[4, 7], [7, 10], [10, 12]] as const) {
-    for (let k = 0; k <= y1 - y0; k++) {
-      const t = k / (y1 - y0);
-      put(g, Math.round(leftLeg(y0) + (rightLeg(y1) - leftLeg(y0)) * t), y0 + k, RIG_DARK);
-      put(g, Math.round(rightLeg(y0) + (leftLeg(y1) - rightLeg(y0)) * t), y0 + k, RIG_DARK);
+  // The pocket: a hollow of dark matrix, crowded with nuggets lit from above.
+  const [ox, oy] = [24, 27];
+  for (let y = oy - 6; y <= oy + 6; y++) {
+    for (let x = ox - 13; x <= ox + 13; x++) {
+      const d = ((x - ox) / 13) ** 2 + ((y - oy) / 6) ** 2 + Math.sin(x * 1.3 + y) * 0.08;
+      if (d <= 1) put(g, x, y, ORE_MATRIX);
     }
   }
-  rect(g, 30, 1, 33, 1, RIG);
-  // The shaft, down into the seam, and the strike where it meets the gold.
-  const strikeY = veinAt(31) - 1;
-  rect(g, 31, SURFACE_Y, 32, strikeY, RIG_DARK);
-  rect(g, 31, SURFACE_Y, 31, strikeY, RIG);
-  for (const [dx, dy] of [[0, 0], [1, 0], [-1, 1], [2, 1], [-2, -1], [3, -1], [-1, -2], [2, -2], [-3, 1], [4, 1]] as const) {
-    put(g, 31 + dx, strikeY + dy, dx === 0 || dx === 1 ? SPARK : SEAM_LIT);
+  const nugget = (x: number, y: number, w: number, h: number) => {
+    rect(g, x, y, x + w - 1, y + h - 1, SEAM);
+    rect(g, x, y, x + w - 2, y, SEAM_LIT);
+    put(g, x, y + 1, SEAM_LIT);
+    rect(g, x + 1, y + h - 1, x + w - 1, y + h - 1, SEAM_DARK);
+    put(g, x + w - 1, y + h - 2, SEAM_DARK);
+  };
+  for (const [x, y, w, h] of [
+    [14, 25, 3, 3], [18, 28, 4, 3], [23, 24, 3, 3], [27, 27, 4, 4], [32, 25, 3, 3], [19, 23, 2, 2],
+    [12, 28, 2, 2], [33, 29, 3, 2], [24, 30, 3, 2], [29, 22, 2, 2], [16, 31, 2, 2], [36, 27, 2, 2],
+  ] as const) {
+    nugget(x, y, w, h);
   }
+  // Veins running off it into the rock.
+  for (const [x, y] of trace([[11, 26], [6, 23], [1, 22]])) put(g, x, y, SEAM_DARK);
+  for (const [x, y] of trace([[37, 29], [45, 31], [52, 30]])) put(g, x, y, SEAM_DARK);
+  for (const [x, y] of [[8, 24], [47, 31]] as const) put(g, x, y, SEAM);
+
+  // The rig: a lattice tower over the shaft, on a platform with a lit hut.
+  rect(g, 12, SKY, 32, SKY, RIG_DARK);
+  // Legs spread from a crown two wide at the top to eleven at the platform.
+  const legL = (y: number) => 19 - Math.round(((y - 1) * 4) / (SKY - 1));
+  const legR = (y: number) => 21 + Math.round(((y - 1) * 4) / (SKY - 1));
+  for (let y = 1; y < SKY; y++) {
+    put(g, legL(y), y, RIG);
+    put(g, legR(y), y, RIG);
+  }
+  for (const [y0, y1] of [[2, 5], [5, 8], [8, 11]] as const) {
+    for (const [x, y] of trace([[legL(y0), y0], [legR(y1), y1]])) put(g, x, y, RIG_DARK);
+    for (const [x, y] of trace([[legR(y0), y0], [legL(y1), y1]])) put(g, x, y, RIG_DARK);
+  }
+  rect(g, 18, 0, 22, 0, RIG);
+  rect(g, 26, SKY - 4, 31, SKY - 1, FORT);
+  rect(g, 26, SKY - 4, 31, SKY - 4, FORT_LIT);
+  rect(g, 28, SKY - 3, 29, SKY - 2, DOOR_LIT);
+
+  // The shaft and the strike where the bit meets the gold.
+  rect(g, 20, SKY + 1, 20, 23, RIG);
+  rect(g, 21, SKY + 1, 21, 23, RIG_DARK);
+  for (const [dx, dy] of [[0, 0], [1, 0], [-1, -1], [2, -1], [-2, 1], [3, 1], [-2, -2], [3, -2]] as const) {
+    put(g, 20 + dx, 23 + dy, dx === 0 || dx === 1 ? SPARK : SEAM_LIT);
+  }
+
+  // The cart, on rails, heaped with ore.
+  rect(g, 38, SKY, 60, SKY, RIG_DARK);
+  for (let x = 39; x <= 59; x += 3) put(g, x, SKY + 1, RIG_DARK);
+  const c = SKY - 4;
+  rect(g, 44, c, 55, c + 2, CART);
+  rect(g, 45, c + 3, 54, c + 3, CART_DARK);
+  rect(g, 44, c, 55, c, CART_LIT);
+  for (const wx of [46, 52]) rect(g, wx, c + 3, wx + 1, c + 4, WHEEL);
+  for (const [x, dy, w] of [[45, -1, 3], [48, -2, 4], [52, -1, 3], [46, -3, 2], [50, -3, 2]] as const) {
+    rect(g, x, c + dy, x + w - 1, c + dy, SEAM);
+    put(g, x, c + dy, SEAM_LIT);
+  }
+  put(g, 49, c - 4, SEAM_LIT);
+  put(g, 53, c - 2, SEAM_DARK);
   return g;
 }
 
@@ -582,8 +634,26 @@ function volunteers(): Scene {
 }
 
 /**
+ * A stencil with its hull shaded: in each column the top hull pixel becomes `L`
+ * (lit) and, where the hull is three or more deep, the bottom one `K` (shadow),
+ * so a flat silhouette reads as a solid lit from above.
+ */
+function shaded(sprite: readonly string[]): string[] {
+  const rows = sprite.map((r) => [...r]);
+  for (let x = 0; x < (rows[0]?.length ?? 0); x++) {
+    const hull = rows.map((r, y) => (r[x] === '#' ? y : -1)).filter((y) => y >= 0);
+    if (hull.length === 0) continue;
+    rows[hull[0]!]![x] = 'L';
+    if (hull.length >= 3) rows[hull[hull.length - 1]!]![x] = 'K';
+  }
+  return rows.map((r) => r.join(''));
+}
+
+/**
  * FREE CAPTAINS — a battleship and two escorts, each in another navy's paint,
- * burning in toward the System panel's own earthlike world.
+ * burning in toward the System panel's own earthlike world. Three liveries, each
+ * with its own accent — a crimson band, a yellow nose, rust wings — say "built
+ * for other people" at a glance.
  */
 function freeCaptains(): Scene {
   const g = scene();
@@ -598,9 +668,29 @@ function freeCaptains(): Scene {
   trail(3, 4, 3);
   trail(3, 29, 3);
 
-  stamp(g, battleshipStencil(26), 12, 4, { '#': '#6e7480', t: '#5a6e8a', g: '#5a6e8a', D: BURN });
-  stamp(g, escortStencil(14), 3, -2, { '#': '#6f7f58', w: '#3f4a30', D: BURN });
-  stamp(g, escortStencil(14), 3, 23, { '#': '#6b7584', w: '#8a4e2c', D: BURN });
+  // The battleship: gunmetal, a crimson band down its length, a blue battery,
+  // lit ports, and a white-hot core in each drive.
+  const ship = shaded(battleshipStencil(26)).map((row, y) =>
+    [...row].map((ch, x) => {
+      if (y === 14 && ch === '#' && x >= 5 && x <= 21) return 'S';
+      if (y === 16 && ch === '#' && x >= 6 && x <= 15 && x % 3 === 0) return 'o';
+      if (ch === 'D' && x === 1) return 'E';
+      return ch;
+    }).join(''),
+  );
+  stamp(g, ship, 12, 4, {
+    '#': '#6e7480', L: '#a9b0bb', K: '#434852', S: '#b3372e', o: '#f2cf7a',
+    t: '#4a6a9a', g: '#6f8fbf', D: BURN, E: SPARK,
+  });
+
+  // Two escorts: olive with a yellow nose, and pale grey with rust wings.
+  const escortShaded = shaded(escortStencil(14));
+  const nosed = escortShaded.map((row) => {
+    const last = Math.max(row.lastIndexOf('#'), row.lastIndexOf('L'), row.lastIndexOf('K'));
+    return last < 0 ? row : row.slice(0, last - 1) + 'N' + 'N' + row.slice(last + 1);
+  });
+  stamp(g, nosed, 3, -2, { '#': '#7a8a52', L: '#a9ba7a', K: '#4c5733', N: '#e8c23a', w: '#46522f', D: BURN });
+  stamp(g, escortShaded, 3, 23, { '#': '#9aa3ae', L: '#d4dae1', K: '#5f6773', w: '#a85a2f', D: BURN });
   return g;
 }
 
