@@ -49,6 +49,7 @@ strictly more setup to solve a problem Node already solves.
 | `pnpm fleetlab [atk] [def]` | which fleet composition wins, at equal credits |
 | `pnpm fleetlab --rounds` | the battle in rounds: does each class win its fight, does the opening matter, does a reserve pay, and does the single roll agree |
 | `pnpm doctor` | full setup check — runtime, deps, binary, auth, port |
+| `node scripts/render-art.mjs [dir]` | every pixel-art scene, world and ship stencil as PNG at 1× and 6×, with a contact sheet, into `dist/art/` (after `pnpm -s build`) — how art is put in front of the user for approval; `tests/art-snapshot.test.ts` pins every approved picture pixel for pixel |
 | `pnpm app:macos` | build `dist-app/Pax Galactica.app`: the packed game, the official Node runtime and the Claude binary in one Mac app that starts the server and opens the browser, and stops it on Quit. Saves go to `~/.paxgalactica/saves`, the log to `~/Library/Logs/Pax Galactica.log`. The icon is drawn by `scripts/draw-app-icon.mjs` from the game's own sprites |
 | `node scripts/bughunt-scan.mjs <campaign>` | the mechanical half of a bug hunt: replays a played campaign and lists raw ids, bad plurals, spliced sentences, rejections by code, double payments, drift charged on an act, failed model calls — each with its turn and evidence |
 | `node scripts/bughunt-gate.mjs [--record]` | what a bug-hunt round must pass before it is pushed: the three typechecks, the suite, and every `saves/bughunt*` replaying with no more rejections than the recorded baseline and every state machine keeping its rules at every step (`watchMachines`) |
@@ -5966,7 +5967,7 @@ A card keeps its flavour line when the next turn's briefing replaces the one it
 arrived on, because the line is written onto the feed message itself.
 
 **Art only where the user approved it.** Each kind gets a pixel scene drawn in
-`src/ui/outcomeart.ts` — rendered at feed size and larger and approved by eye
+`src/ui/art/rim.ts` — rendered at feed size and larger and approved by eye
 before it is committed, one at a time (`docs/todo.md` 124). `RIM_ART_KINDS`
 lists the approved ones; `RimEventArt` renders nothing for any other kind, the
 fallback `OutcomeArt` keeps. All ten are approved: **ion storm** — a storm cloud with
@@ -5977,7 +5978,9 @@ of lit metal is what makes a cone read as light rather than a smear.
 the fires have lit, before a contemporary garrison post flying the occupier's
 banner. It took four drafts: a ten-person crowd merged into a skyline, a castle
 put it in the wrong century, and a figure touching the post's wall flattened the
-distance between them.
+distance between them. Redrawn in the 2026-12-19 audit with firelight along
+each figure's top edge, because at feed size four black figures against a dark
+sky merged into slabs.
 **Border incident** — an escort each side of a buoyed border line, cool against
 warm, trading fire across it. The ships are the order of battle's own escort:
 `ESCORT_GLYPH` in `src/ui/glyphs.ts` is the one definition, rendered as SVG paths
@@ -5994,10 +5997,11 @@ colours turned left, drives burning red, trails leading back to the line they
 left. The same hull is the point: that is what makes it a mutiny and not an
 enemy. Drawn from the escort glyph at 14 pixels, the smallest that keeps its
 pointed nose; at 12 it was a bar.
-**Rich seam** — the ground cut away, a braced derrick on the surface, and its
-shaft striking a gold vein that runs the width of the frame. A cutaway because
-the event is underground; the first vein fattened under the drill into a heap,
-and the first derrick was too small to read as one.
+**Rich seam** — the ground cut away under a lattice derrick with a lit hut, its
+shaft striking a pocket of gold nuggets, and a mine cart on the surface heaped
+with ore. A cutaway because the event is underground. A vein running the width
+of the frame (the 2026-12-19 redraw replaced it) read as a line of fire, not as
+ore; the cart says wealth before anything else is read.
 **Volunteers** — the counterpart to unrest in the same language: the same
 contemporary post at dawn, door open and lit, the holder's own banner, and a
 queue of six people of different heights and skin tones on one ground line, the
@@ -6005,10 +6009,12 @@ first already in kit in the doorway. Legs are drawn together throughout; a wide
 stance read as a different, squatter figure.
 **Free captains** — the squadron the event delivers, a battleship and two
 escorts, each in another navy's livery, burning in toward the System panel's own
-earthlike world. The battleship is `BATTLESHIP_GLYPH` (shared with `ShipIcon`
-the way the escort's is) at 26 pixels, a capital beside 14-pixel escorts. A
+earthlike world. The battleship is `BATTLESHIP_GLYPH`, the row icon's outline
+before the battle-screen sprites, at 26 pixels, a capital beside 14-pixel escorts. A
 third escort was tried in its place and rejected: the art should match the
-event, not the other way round.
+event, not the other way round. Every hull is shaded lit above and dark below,
+and each livery carries an accent — a crimson band, a yellow nose, rust wings —
+because three flat greys read as one navy (2026-12-19 redraw).
 **Envoys of peace** — the border incident's counterpart, as volunteers is
 unrest's: the same buoyed line and the same two sides' escorts, closer, nothing
 fired, a white flag over each, and the buoys gone from red to green.
@@ -7597,6 +7603,18 @@ the battle is settled:
 - **`BattleStage`** draws both sides in their bands, the defence with the
   world behind it. While drawing up, each class of the player's is a button
   that moves it to the next band.
+- **Each class is a sprite there** (`src/ui/art/units.ts`, `UnitSprite`): 48×24,
+  one frame for every class, nosed toward the enemy. Plating is steel leaning
+  toward the power's colour, with accents in the colour itself, and a blue
+  power's canopies are amber so they do not vanish into its plating. The
+  battleship carries a railgun turret and a low railgun forward, the torpedo
+  boat its torpedoes on pylons, the lifter an open bay of soldiers over a
+  lowered ramp, the freighter stacked containers, the listener a dish with its
+  feed on an arm, the courier the officer's star. The row icons everywhere else
+  are the same sprite averaged down to the row's size at the screen's own pixel
+  density (`unitIcon`, `UnitIcon`, `HullIcon`), so a row and the stage show one
+  ship. One-colour outlines traced from the sprites were tried first: five of
+  the seven classes could not be told apart at 12px.
 - **`BattlePanel`** asks for whatever the stop needs: the parley's terms, the
   opening, a round's posture, fire, reserve and withdrawal, or take or hold.
 - **`src/ui/battlescreen.ts`** holds all of it as data, and is tested.
@@ -8947,7 +8965,7 @@ component is logic nothing checks.
   their own institutions and being charged for it rather than a collapse in
   polling.
 
-  They are now drawn in `src/ui/outcomeart.ts`: **refusal is the order itself,
+  They are now drawn in `src/ui/art/outcomes.ts`: **refusal is the order itself,
   stamped** — letterhead, body text, a seal at the foot, a signature line it was
   never signed on, and a band driven across the page and off both edges — and
   **defiance is a line falling off a chart**, with a smile at the top of the
@@ -9546,8 +9564,9 @@ writing one down. Fixtures and hand-built batches want the input type.
 - New hull class? Add it to `HULL_CLASSES` and `HULL_SPEC`, write the key into
   `TypedStackSchema` (a `z.record` keyed by the enum is exhaustive in Zod 4 and
   would put four keys on every stack in every save — `STACK_KEYS` is pinned
-  against `HULL_CLASSES` so the two cannot drift), give it a glyph in
-  `BattleIcons.tsx` and a `case` in `HullIcon`, a line in `JOB` in
+  against `HULL_CLASSES` so the two cannot drift), give it a sprite in
+  `DESIGNS` in `src/ui/art/units.ts` (the typecheck asks for it), which is
+  also its row icon, a line in `JOB` in
   `src/ui/helptext.ts` (the typecheck asks for it), and state its price in
   `prompts/resolution.md` — `tests/prompt-drift.test.ts` checks that the price
   quoted is the price charged.

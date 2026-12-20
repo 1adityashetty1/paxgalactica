@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CAMPAIGN_NAME } from './names.js';
 import type { EpilogueView } from './epilogue.js';
 import {
   applyOps,
@@ -131,7 +132,7 @@ export const StagedBatchSchema = z.object({
 });
 
 export const CampaignSnapshotSchema = z.object({
-  name: z.string().regex(/^[\w.-]+$/),
+  name: z.string().regex(CAMPAIGN_NAME),
   save: SaveFileSchema,
   build: z.string(),
   committed: z.unknown().optional(),

@@ -508,14 +508,14 @@ button.chip:hover { background: #262c37; color: var(--text); }
   border: 1px solid var(--line);
   opacity: 0.92;
 }
-/* The drawn pair is already in the panel's own palette, so it needs neither
-   the knock-down nor the crop: `object-fit` does nothing to an SVG, and dimming
-   art built from these greys only makes it muddy. `image-rendering` is belt and
-   braces beside `shapeRendering` on the element — some engines resample an
-   `<svg>` when it is scaled by CSS rather than by its viewBox. */
-svg.outcome-art {
+/* Drawn scenes are already in the panel's palette, so no knock-down, and the
+   frame is exactly theirs, so no crop. 192px is three art pixels to one at
+   1x and six at 2x, so every row is the same height. */
+.outcome-art.pixel-art {
+  max-width: 192px;
+  height: auto;
+  object-fit: fill;
   opacity: 1;
-  image-rendering: pixelated;
 }
 /* Refusal and defiance are your own institutions; negotiation is somebody
    else's assent. Edging them the way `.msg.refusal` is edged keeps the
@@ -525,7 +525,6 @@ svg.outcome-art {
 /* The world said no, and the turn said no. Neither is your institutions
    objecting, so neither takes the refusal red. */
 .outcome-art.inadmissible { border-left: 2px solid var(--line); }
-.outcome-art\.out-of-actions,
 .outcome-art.out-of-actions { border-left: 2px solid var(--dim, #666); }
 
 /* ---- the Rim's own events (item 124) ---- */
@@ -798,7 +797,7 @@ svg.outcome-art {
 .world-head { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 6px; }
 .world-head h3 { margin: 0 0 2px; }
 .world-head .meta { margin: 0; }
-.world-sprite { flex: 0 0 auto; image-rendering: pixelated; }
+.world-sprite { flex: 0 0 auto; }
 
 /* A toll is a fact about a place: one ring, two directions, colour carries
    which. Gold rather than red for paying, because the contested ring is
@@ -898,12 +897,12 @@ svg.outcome-art {
   display: flex; flex-direction: column; gap: 8px; }
 .bs-plate { font-size: 12px; }
 .bs-title { font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
-.bs-field { display: flex; align-items: stretch; gap: 10px; flex: 1; min-height: 0; }
-.bs-side { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.bs-field { display: flex; align-items: stretch; gap: 6px; flex: 1; min-height: 0; overflow-x: auto; }
+.bs-side { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: min-content; }
 .bs-side-head { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; }
 .bs-mine .bs-side-head { color: var(--accent); }
-.bs-bands { display: flex; gap: 6px; flex: 1; }
-.bs-band { flex: 1; min-width: 64px; border: 1px solid var(--line); border-radius: 4px; padding: 6px;
+.bs-bands { display: flex; gap: 4px; flex: 1; }
+.bs-band { flex: 1 1 auto; min-width: min-content; border: 1px solid var(--line); border-radius: 4px; padding: 5px 3px;
   background: #0d1118; display: flex; flex-direction: column; gap: 6px; }
 .bs-mine .bs-band { border-color: #1f3b44; }
 .bs-band-reserve { border-style: dashed; }
@@ -911,17 +910,21 @@ svg.outcome-art {
 .bs-band-label { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; }
 .bs-empty { color: #3a414d; }
 .bs-contingent { display: flex; flex-wrap: wrap; gap: 4px 8px; }
-.bs-class { display: inline-flex; align-items: center; gap: 3px; background: #141a23; border: 1px solid #2a3340;
-  border-radius: 3px; padding: 2px 5px; color: inherit; }
+.bs-class { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; background: #141a23;
+  border: 1px solid #2a3340; border-radius: 3px; padding: 3px 2px 2px; color: inherit; }
+.bs-class .ob-count { font-size: 11px; line-height: 1; }
 .bs-class:hover { border-color: var(--accent); background: #18202b; }
+.bs-class-fixed:hover { border-color: #2a3340; background: #141a23; }
+.unit-sprite { display: block; }
+.unit-left { transform: scaleX(-1); }
 .bs-approach { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  font-size: 11px; min-width: 76px; text-align: center; }
+  font-size: 11px; width: 68px; text-align: center; flex-shrink: 0; }
 .bs-arrow { fill: none; stroke: var(--warn); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .bs-range { stroke: var(--dim); stroke-dasharray: 4 4; }
 .bs-unknown { fill: var(--dim); font-size: 26px; }
 .bs-site { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  min-width: 90px; font-size: 11px; }
-.bs-site-name { font-weight: 600; }
+  width: 84px; font-size: 11px; flex-shrink: 0; }
+.bs-site-name { font-weight: 600; text-align: center; }
 .bs-hint { margin: 0; font-size: 11px; color: var(--dim); }
 .bs-steps { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; font-size: 11px; }
 .bs-step { color: var(--dim); }

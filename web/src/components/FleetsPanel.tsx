@@ -142,7 +142,7 @@ export function FleetsPanel({
                   {Math.max(0, o.durationTurns - o.progress)} turn{o.durationTurns - o.progress === 1 ? '' : 's'}
                 </span>
                 <div className="crews">
-                  <StackGlyphs stack={o.force} size={12} />
+                  <StackGlyphs stack={o.force} size={12} colour={colorOf(me)} />
                 </div>
                 <Commanding
                   state={state}
@@ -242,7 +242,7 @@ export function FleetsPanel({
             <li key={o.id} className="fleet-row">
               <span style={{ color: colorOf(o.factionId) }} title={describeStack(o.force)}>
                 {o.fleet && !o.fleet.detached && <span className="fleet-tag">{fleetName(o.factionId, o.fleet)} </span>}
-                <StackGlyphs stack={o.force} />
+                <StackGlyphs stack={o.force} colour={colorOf(o.factionId)} />
                 <Officers state={state} ids={o.officers ?? []} />
               </span>
               <span className="muted">
@@ -308,7 +308,7 @@ function Row({
             {n}
             {id !== holder && '*'}
             <span className="crew-mix">
-              <StackGlyphs stack={stackAt(system, id)} size={12} />
+              <StackGlyphs stack={stackAt(system, id)} size={12} colour={colorOf(id)} />
             </span>
             <Officers
               state={state}
@@ -380,7 +380,7 @@ function OwnFleet({
         at {system.name}
       </button>
       <div className="crews">
-        <StackGlyphs stack={fleet.stack} size={12} />
+        <StackGlyphs stack={fleet.stack} size={12} colour={ansi256ToHex(state.factions.find((f) => f.id === me)?.displayColor ?? 0)} />
         <Officers state={state} ids={officers} />
       </div>
       <Commanding

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CAMPAIGN_NAME } from '../engine/names.js';
 import { CheatSchema } from '../domain/cheats.js';
 import { AssignCommandOp, MergeFleetsOp, RelieveCommandOp, RenameFleetOp, SplitFleetOp } from '../domain/ops.js';
 import { ConcessionSchema, RetractionSchema } from '../domain/diplomacy.js';
@@ -577,7 +578,7 @@ export const FactionListSchema = z.object({
   saveDetails: z.array(SaveSummarySchema).default([]),
 });
 
-export const DeleteSaveRequestSchema = z.object({ name: z.string().regex(/^[\w.-]+$/) });
+export const DeleteSaveRequestSchema = z.object({ name: z.string().regex(CAMPAIGN_NAME) });
 export const DeleteSaveResultSchema = z.object({ deleted: z.boolean(), saveDetails: z.array(SaveSummarySchema) });
 
 export const ChatReplySchema = z.object({
@@ -607,8 +608,7 @@ export const ChatReplySchema = z.object({
     .default([]),
   costUsd: z.number(),
 });
-
-export const OkSchema = z.object({ ok: z.literal(true) });
+export type ChatReply = z.infer<typeof ChatReplySchema>;
 
 /* ------------------------------------------------------------------ */
 /* Settings: who pays for the model calls                               */
@@ -702,7 +702,7 @@ export type ApiError = z.infer<typeof ApiErrorSchema>;
 
 export const NewCampaignRequestSchema = z.object({
   factionId: z.string().min(1),
-  name: z.string().regex(/^[\w.-]+$/).default('campaign'),
+  name: z.string().regex(CAMPAIGN_NAME).default('campaign'),
   /**
    * How many turns the campaign runs before it ends.
    *
@@ -780,7 +780,7 @@ export const DiscardRequestSchema = z.object({
 });
 
 export const ResumeRequestSchema = z.object({
-  name: z.string().regex(/^[\w.-]+$/),
+  name: z.string().regex(CAMPAIGN_NAME),
 });
 
 /**
@@ -794,7 +794,7 @@ export const ResumeRequestSchema = z.object({
 export const ImportRequestSchema = z.object({
   archiveBase64: z.string().min(1).max(8 * 1024 * 1024),
   /** Save it under a different name; defaults to the name in the manifest. */
-  name: z.string().regex(/^[\w.-]+$/).optional(),
+  name: z.string().regex(CAMPAIGN_NAME).optional(),
 });
 
 /** What an archive turned out to contain, reported after it is verified. */

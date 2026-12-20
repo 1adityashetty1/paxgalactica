@@ -1,4 +1,5 @@
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { isCampaignName } from './names.js';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,12 +62,18 @@ export type SaveFile = z.infer<typeof SaveFileSchema>;
 
 
 /** A save's summary, read loosely: a save too old or odd to read still lists, by name. */
+/**
+ * A session snapshot written to the same directory (the playtest harness does)
+ * carries its save one level down; anything else is the save itself.
+ */
+function unwrapSave(data: unknown): unknown {
+  const outer = data as { journal?: unknown; campaign?: { save?: unknown } } | null;
+  return outer?.journal === undefined && outer?.campaign?.save ? outer.campaign.save : data;
+}
+
 export function summarise(name: string, data: unknown, savedAt: string | null): SaveSummary {
-  // A session snapshot written to the same directory (the playtest harness
-  // does) carries its save one level down.
   type Shape = { journal?: { entries?: unknown[] }; epilogue?: unknown };
-  const outer = data as (Shape & { campaign?: { save?: Shape } }) | null;
-  const save = outer?.journal === undefined && outer?.campaign?.save ? outer.campaign.save : outer;
+  const save = unwrapSave(data) as Shape | null;
   const entries = (save?.journal?.entries ?? []) as { kind?: string; playerFactionId?: string; maxTurns?: number }[];
   const seed = entries.find((e) => e?.kind === 'seed');
   const turn = entries.filter((e) => e?.kind === 'tick').length;
@@ -136,8 +143,8 @@ export class FileCampaignStore implements CampaignStore {
   private path(name: string): string {
     // Guard against a name escaping the save directory. Nothing untrusted
     // reaches this today, but a server route is one step away from doing so.
-    if (!/^[\w.-]+$/.test(name)) {
-      throw new Error(`Invalid campaign name "${name}". Use letters, digits, dot, dash, underscore.`);
+    if (!isCampaignName(name)) {
+      throw new Error(`Invalid campaign name "${name}". Use letters, digits, dot, dash and underscore, not starting with a dot.`);
     }
     return join(this.dir, `${name}.json`);
   }
@@ -145,7 +152,7 @@ export class FileCampaignStore implements CampaignStore {
   async load(name: string): Promise<SaveFile | null> {
     try {
       const raw = await readFile(this.path(name), 'utf8');
-      return SaveFileSchema.parse(JSON.parse(raw));
+      return SaveFileSchema.parse(unwrapSave(JSON.parse(raw)));
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw err;
@@ -160,7 +167,8 @@ export class FileCampaignStore implements CampaignStore {
   async list(): Promise<string[]> {
     try {
       const files = await readdir(this.dir);
-      return files.filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
+      // A dotfile beside the saves (the bug-hunt baseline) is not a campaign.
+      return files.filter((f) => f.endsWith('.json') && !f.startsWith('.')).map((f) => f.slice(0, -5)).sort();
     } catch {
       return [];
     }

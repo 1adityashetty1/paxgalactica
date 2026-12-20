@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Campaign } from '../src/engine/campaign.js';
 import { FileCampaignStore, MemoryCampaignStore } from '../src/engine/store.js';
@@ -51,6 +54,26 @@ describe('FileCampaignStore', () => {
     // Nothing untrusted reaches this today, but an HTTP route is one step away.
     await expect(store.load('../../etc/passwd')).rejects.toThrow(/Invalid campaign name/);
     await expect(store.save('a/b', {} as never)).rejects.toThrow(/Invalid campaign name/);
+    // A dotfile is hidden from the saves list, so it cannot be a campaign's name.
+    await expect(store.save('.hidden', {} as never)).rejects.toThrow(/Invalid campaign name/);
+  });
+
+  it('lists only campaigns: no hidden files', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pax-store-'));
+    const store = new FileCampaignStore(dir);
+    await Campaign.start('vigil', 'real', store).save();
+    writeFileSync(join(dir, '.bughunt-baseline.json'), '{"real": 0}');
+    expect(await store.list()).toEqual(['real']);
+  });
+
+  it('loads a session snapshot the playtest harness wrote, as the save inside it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pax-store-'));
+    const store = new FileCampaignStore(dir);
+    await Campaign.start('vigil', 'real', store).save();
+    const save = JSON.parse(readFileSync(join(dir, 'real.json'), 'utf8'));
+    writeFileSync(join(dir, 'real-session.json'), JSON.stringify({ v: 1, campaign: { name: 'real', save } }));
+    const loaded = await store.load('real-session');
+    expect(loaded?.journal.entries).toEqual(save.journal.entries);
   });
 
   it('returns null for a missing campaign rather than throwing', async () => {

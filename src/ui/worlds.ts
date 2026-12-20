@@ -1,4 +1,5 @@
 import type { WorldType } from '../domain/state.js';
+import { memo, toRuns, type Grid, type PixelRun } from './pixels.js';
 
 /**
  * The face of a world, 32x32, as pixels.
@@ -18,9 +19,50 @@ import type { WorldType } from '../domain/state.js';
  * typing, and the diff is readable.
  */
 
-/* eslint-disable */
-
 const N = 32;
+
+/** Five shades of one surface, lit to dark. */
+type Ramp = readonly [string, string, string, string, string];
+
+/** What every world has: a size on the canvas, a lit limb, a night side, and optionally a ring. */
+interface WorldBase {
+  radius: number;
+  rim: string;
+  night: string;
+  /** A built ring of segments and yard lights (the industrial moon). */
+  orbital?: { inner: number; outer: number; tilt: number; segments: number };
+  /** A rubble ring (the gas giant). */
+  ring?: { inner: number; outer: number; tilt: number };
+  ringPal?: readonly string[];
+  ringLamp?: readonly string[];
+}
+
+/** A world drawn from a character grid; `sea` is the mark the grid's `.` means. */
+interface TerrainWorld extends WorldBase {
+  kind: 'terrain';
+  grid: readonly string[];
+  sea: string;
+  pal: Readonly<Record<string, Ramp>>;
+  /** Seen from its dark side, with lights clustered on the coasts. */
+  nightside?: { dark: Readonly<Record<string, string>>; lamps: readonly string[]; dim: readonly string[] };
+}
+
+/** An airless body: maria and craters placed by hand, in pixels. */
+interface MoonWorld extends WorldBase {
+  kind: 'moon';
+  ground: Ramp;
+  maria: Ramp;
+  craters: readonly (readonly [number, number, number])[];
+  seas: readonly (readonly [number, number, number])[];
+}
+
+/** A banded giant: latitude picks the ramp. */
+interface BandedWorld extends WorldBase {
+  kind: 'banded';
+  pal: Readonly<Record<'a' | 'b' | 'c' | 's', Ramp>>;
+}
+
+type WorldSpec = TerrainWorld | MoonWorld | BandedWorld;
 
 /* ------------------------------------------------------------------ */
 /* Deterministic noise — a hash, never Math.random, so a sprite is a    */
@@ -179,9 +221,9 @@ const ICE = [
 ];
 
 
-const WORLDS: Record<string, any> = {
+const WORLDS: Readonly<Record<WorldType, WorldSpec>> = {
   earthlike: {
-    grid: EARTH, sea: '~', radius: 15.5,
+    kind: 'terrain', grid: EARTH, sea: '~', radius: 15.5,
     pal: {
       '~': ['#6fbce8', '#4fa3d8', '#2f7fbf', '#1d5490', '#123a67'],
       '#': ['#a6dd8c', '#8fd07a', '#5aa657', '#3a7440', '#20452c'],
@@ -196,7 +238,7 @@ const WORLDS: Record<string, any> = {
   // says sphere rather than dark circle with dots on it, and it gives the
   // terminator something to be the edge of.
   earthnight: {
-    grid: EARTH, sea: '~', radius: 15.5, nightside: true,
+    kind: 'terrain', grid: EARTH, sea: '~', radius: 15.5,
     pal: {
       '~': ['#6fbce8', '#4fa3d8', '#2f7fbf', '#1d5490', '#123a67'],
       '#': ['#a6dd8c', '#8fd07a', '#5aa657', '#3a7440', '#20452c'],
@@ -205,13 +247,15 @@ const WORLDS: Record<string, any> = {
     },
     // What each terrain becomes once the sun is off it. Ocean goes nearly to
     // black; land keeps a little more, because it is what the lights sit on.
-    dark: { '~': '#050b16', '#': '#101825', '+': '#171a2a', '*': '#22304a' },
-    lamps: ['#ffd98a', '#ffc16a', '#ffe9bb'],
-    dim: ['#9c7a46', '#986838', '#a08b62'],
+    nightside: {
+      dark: { '~': '#050b16', '#': '#101825', '+': '#171a2a', '*': '#22304a' },
+      lamps: ['#ffd98a', '#ffc16a', '#ffe9bb'],
+      dim: ['#9c7a46', '#986838', '#a08b62'],
+    },
     rim: '#bfe6ff', night: '#02060d',
   },
   oceanic: {
-    grid: OCEAN, sea: '~', radius: 15.5,
+    kind: 'terrain', grid: OCEAN, sea: '~', radius: 15.5,
     pal: {
       '~': ['#4ec6d8', '#2ea6c4', '#1b7ea6', '#125b80', '#0b3a58'],
       '#': ['#9ad6a0', '#6bb37c', '#3f7f58', '#2a5a3f', '#17362a'],
@@ -221,7 +265,7 @@ const WORLDS: Record<string, any> = {
     rim: '#a8f0ff', night: '#06202f',
   },
   arid: {
-    grid: ARID, sea: '~', radius: 15.5,
+    kind: 'terrain', grid: ARID, sea: '~', radius: 15.5,
     pal: {
       '~': ['#e8a86a', '#d18b4e', '#a96636', '#7d4626', '#4f2c19'],
       '#': ['#b8663c', '#9c5130', '#763a22', '#552818', '#361810'],
@@ -231,7 +275,7 @@ const WORLDS: Record<string, any> = {
     rim: '#ffd9a8', night: '#22120a',
   },
   ice: {
-    grid: ICE, sea: '~', radius: 15.5,
+    kind: 'terrain', grid: ICE, sea: '~', radius: 15.5,
     pal: {
       '~': ['#ffffff', '#e8f6ff', '#c2ddf0', '#94b7d6', '#6188ac'],
       '#': ['#8fa8c0', '#758ea8', '#5a7290', '#425570', '#2b3a50'],
@@ -241,7 +285,7 @@ const WORLDS: Record<string, any> = {
     rim: '#eaffff', night: '#0d2338',
   },
   industrialmoon: {
-    moon: true, radius: 7.5,
+    kind: 'moon', radius: 7.5,
     orbital: { inner: 1.62, outer: 2.00, tilt: 0.46, segments: 16 },
     ground: ['#cfcabf', '#aaa599', '#837f75', '#5d5a53', '#3b3935'],
     maria: ['#8f8b83', '#75726b', '#5a5852', '#43413d', '#2c2b28'],
@@ -254,7 +298,7 @@ const WORLDS: Record<string, any> = {
     rim: '#e8eef5', night: '#0c0e14',
   },
   gasgiant: {
-    bands: true, radius: 8.5, ring: { inner: 1.28, outer: 1.80, tilt: 0.32 },
+    kind: 'banded', radius: 8.5, ring: { inner: 1.28, outer: 1.80, tilt: 0.32 },
     pal: {
       a: ['#f3e2bd', '#e0c99a', '#bda071', '#8e7550', '#5c4b33'],
       b: ['#d9b07e', '#c09261', '#9a7047', '#725232', '#4a351f'],
@@ -273,9 +317,11 @@ const WORLDS: Record<string, any> = {
 const L: readonly [number, number, number] = [-0.5, -0.5, 0.45];
 const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 
-function draw(name: string) {
-  const w = WORLDS[name];
+function draw(type: WorldType): WorldPixels {
+  const w = WORLDS[type];
   const R = w.radius;
+  const ringPal = w.ringPal ?? [];
+  const ringLamp = w.ringLamp ?? [];
   const px: (string | null)[][] = [];
 
   for (let y = 0; y < N; y++) {
@@ -309,13 +355,13 @@ function draw(name: string) {
           const joint = seg % 2 === 0;
           let shade = joint ? 3 : across < 0.42 ? 0 : across < 0.78 ? 1 : 2;
           if (far) shade = Math.min(3, shade + 1);
-          ring = w.ringPal[shade];
+          ring = ringPal[shade] ?? null;
           // Yard lights, on the joints, and only where the ring is in shadow —
           // a lamp against a lit hull is invisible and a lamp against the dark
           // side is the whole reason the thing looks inhabited.
           const lit = nx * L[0] + ny * L[1] > 0;
           if (joint && !lit && hash(seg, far ? 1 : 0, 23) > 0.20) {
-            ring = w.ringLamp[(hash(seg, far ? 1 : 0, 67) * w.ringLamp.length) | 0];
+            ring = ringLamp[(hash(seg, far ? 1 : 0, 67) * ringLamp.length) | 0] ?? null;
           }
         }
       }
@@ -324,10 +370,10 @@ function draw(name: string) {
         if (e >= w.ring.inner && e <= w.ring.outer) {
           const band = (e - w.ring.inner) / (w.ring.outer - w.ring.inner);
           const shade = band < 0.18 ? 1 : band < 0.34 ? 3 : band < 0.52 ? 0 : band < 0.72 ? 2 : 1;
-          ring = w.ringPal[shade];
+          ring = ringPal[shade] ?? null;
           // The ansa — where the ring runs edge-on toward us — is thin and
           // bright; darken the half that is behind so the eye reads depth.
-          if (cy < 0) ring = w.ringPal[Math.min(3, shade + 1)];
+          if (cy < 0) ring = ringPal[Math.min(3, shade + 1)] ?? null;
         }
       }
       if (ring && !onDisc) { row.push(ring); continue; }
@@ -343,7 +389,8 @@ function draw(name: string) {
       // they cluster on the COAST, which is where they cluster in life and
       // which makes the continents draw their own outline. That is the whole
       // reason this view beats a dark disc with dots on it.
-      if (w.nightside) {
+      if (w.kind === 'terrain' && w.nightside) {
+        const ns = w.nightside;
         const ch0 = w.grid[y]![x]!;
         const t0: string = ch0 === '.' ? w.sea : ch0;
         const v0 = lam + (BAYER[y & 3]![x & 3]! / 16 - 0.47) * 0.14;
@@ -351,39 +398,38 @@ function draw(name: string) {
         if (v0 > 0.30) {
           // Still in daylight: the ordinary world, on its own ramp.
           if (r2 > 0.90 && lam > 0.55 && t0 !== '*') { row.push(w.rim); continue; }
-          row.push(w.pal[t0][v0 > 0.62 ? 0 : v0 > 0.46 ? 1 : 2]);
+          row.push(w.pal[t0]![v0 > 0.62 ? 0 : v0 > 0.46 ? 1 : 2]);
           continue;
         }
 
-        let c = w.dark[t0] ?? w.dark[w.sea];
+        let c = ns.dark[t0] ?? ns.dark[w.sea]!;
         if (t0 !== '~') {
           // Coastal if any orthogonal neighbour is sea — cheap, and exactly the
           // outline the eye is looking for. Off the grid counts as sea so the
           // limb lights up too.
           const sea = (dx: number, dy: number): boolean => {
-            const r = w.grid[y + dy] as string | undefined;
+            const r: string | undefined = w.grid[y + dy];
             const q = r?.[x + dx];
             return q === undefined || q === '~' || q === '.';
           };
           const coast = sea(1, 0) || sea(-1, 0) || sea(0, 1) || sea(0, -1);
           if (hash(x, y, 29) > (coast ? 0.30 : 0.76)) {
-            const pick = (hash(x, y, 83) * w.lamps.length) | 0;
+            const pick = (hash(x, y, 83) * ns.lamps.length) | 0;
             // Twilight dims them; deep night does not.
-            c = v0 > 0.04 || nz < 0.22 ? w.dim[pick] : w.lamps[pick];
+            c = (v0 > 0.04 || nz < 0.22 ? ns.dim[pick] : ns.lamps[pick])!;
           }
         } else if (hash(x, y, 47) > 0.988) {
-          c = w.dim[0];   // a platform, or a fleet at anchor
+          c = ns.dim[0]!;   // a platform, or a fleet at anchor
         }
         row.push(c);
         continue;
       }
 
       // An airless body: maria, craters, and no atmosphere to glow.
-      if (w.moon) {
+      if (w.kind === 'moon') {
         const px0 = x + 0.5, py0 = y + 0.5;
-        let ramp = w.ground;
-        for (const m of w.seas as number[][]) {
-          const [mx, my, mr] = [m[0]!, m[1]!, m[2]!];
+        let ramp: Ramp = w.ground;
+        for (const [mx, my, mr] of w.seas) {
           if (Math.hypot(px0 - mx, py0 - my) < mr) { ramp = w.maria; break; }
         }
         const v0 = lam + (BAYER[y & 3]![x & 3]! / 16 - 0.47) * 0.06;
@@ -392,8 +438,7 @@ function draw(name: string) {
         // A crater is a hole, so its far wall catches the light and its near
         // wall is in shadow — the rim is what makes it read as a dish rather
         // than as a stain, and it flips with the light direction.
-        for (const k of w.craters as number[][]) {
-          const [cxx, cyy, cr] = [k[0]!, k[1]!, k[2]!];
+        for (const [cxx, cyy, cr] of w.craters) {
           const d = Math.hypot(px0 - cxx, py0 - cyy);
           if (d > cr) continue;
           const toward = ((px0 - cxx) * -L[0] + (py0 - cyy) * -L[1]) / (d || 1);
@@ -413,15 +458,16 @@ function draw(name: string) {
         if (ring && cy > 0) { row.push(ring); continue; }
         if (lam < -0.12) { row.push(w.night); }
         else if (r2 > 0.94 && lam > 0.55) { row.push(w.rim); }
-        else { row.push(ramp[Math.max(0, Math.min(4, step))]); }
+        else { row.push(ramp[Math.max(0, Math.min(4, step))]!); }
         continue;
       }
 
 
       // Terrain. A banded world has no grid: latitude picks the ramp, with a
       // little hash wobble so the belts are not ruled lines, plus one storm.
-      let t;
-      if (w.bands) {
+      let t: string;
+      let ramp: Ramp;
+      if (w.kind === 'banded') {
         const lat = ny + (hash(x, y, 7) - 0.5) * 0.10;
         const storm = Math.hypot((nx - 0.30) / 0.30, (ny - 0.22) / 0.15) < 1;
         t = storm ? 's'
@@ -429,11 +475,12 @@ function draw(name: string) {
             : Math.abs(lat) > 0.52 ? 'b'
               : Math.abs(lat) > 0.34 ? 'a'
                 : Math.abs(lat) > 0.16 ? 'b' : 'a';
+        ramp = w.pal[t as 'a' | 'b' | 'c' | 's'];
       } else {
         const ch = w.grid[y]![x]!;
         t = ch === '.' ? w.sea : ch;
+        ramp = w.pal[t] ?? w.pal[w.sea]!;
       }
-      const ramp = w.pal[t] ?? w.pal[w.sea];
 
       // The unlit crescent is ONE flat colour, not a darker planet: a
       // terminator that fades pixel by pixel reads as blur at this size.
@@ -450,12 +497,12 @@ function draw(name: string) {
       // palette fixed where a gradient would not.
       const v = lam + (BAYER[y & 3]![x & 3]! / 16 - 0.47) * 0.14;
       const step = v > 0.60 ? 0 : v > 0.44 ? 1 : v > 0.28 ? 2 : v > 0.10 ? 3 : 4;
-      let c = ramp[step];
+      let c: string = ramp[step]!;
 
       // A ring throws a shadow across the belts it crosses.
       if (w.ring && cy > 0 && Math.abs(ny) < 0.55) {
         const e = Math.hypot(nx, (ny + 0.42) / w.ring.tilt);
-        if (e >= w.ring.inner && e <= w.ring.outer) c = ramp[Math.min(4, step + 2)];
+        if (e >= w.ring.inner && e <= w.ring.outer) c = ramp[Math.min(4, step + 2)]!;
       }
       // The near half of the ring passes in FRONT of the planet.
       if (ring && cy > 0) c = ring;
@@ -466,53 +513,14 @@ function draw(name: string) {
   return px;
 }
 
-/* ------------------------------------------------------------------ */
-/* PNG out — RGBA, no dependencies                                      */
-/* ------------------------------------------------------------------ */
+/** A world's face, 32×32; `null` is space. */
+export type WorldPixels = Grid;
 
-export type WorldPixels = (string | null)[][];
+/** One world's face. Cached: the result is shared, so callers must not mutate it. */
+export const worldPixels = memo(draw);
 
-/** One world's face. Cached: the grids never change, so neither do the pixels. */
-const cache = new Map<string, WorldPixels>();
-
-export function worldPixels(type: WorldType): WorldPixels {
-  const hit = cache.get(type);
-  if (hit) return hit;
-  const px = draw(type in WORLDS ? type : 'arid') as WorldPixels;
-  cache.set(type, px);
-  return px;
-}
-
-/**
- * The same grid as horizontal runs, which is what a renderer actually wants.
- *
- * A 32x32 sprite is 1024 rects drawn naively and about 250 merged, because a
- * planet is mostly bands of one colour. Same trick `logWindow` plays: do the
- * work where it can be tested rather than in the component.
- */
-export interface WorldRun {
-  x: number;
-  y: number;
-  width: number;
-  colour: string;
-}
-
-export function worldRuns(type: WorldType): WorldRun[] {
-  const px = worldPixels(type);
-  const runs: WorldRun[] = [];
-  for (let y = 0; y < px.length; y++) {
-    let x = 0;
-    while (x < px[y]!.length) {
-      const colour = px[y]![x]!;
-      if (colour === null) { x += 1; continue; }
-      let width = 1;
-      while (x + width < px[y]!.length && px[y]![x + width] === colour) width += 1;
-      runs.push({ x, y, width, colour });
-      x += width;
-    }
-  }
-  return runs;
-}
+/** The same face as horizontal runs. */
+export const worldRuns = memo((type: WorldType): PixelRun[] => toRuns(worldPixels(type)));
 
 /** The side of the square a sprite is drawn on, in sprite pixels. */
 export const WORLD_SIZE = N;
