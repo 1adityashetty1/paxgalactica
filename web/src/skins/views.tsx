@@ -3,14 +3,25 @@ import { HULL_CLASSES, describeStack } from '../../../src/domain/hulls.js';
 import { RIM_EVENT_KINDS } from '../../../src/domain/events.js';
 import { NOTE_KINDS } from '../../../src/domain/diplomacy.js';
 import { WORLD_TYPES } from '../../../src/domain/state.js';
-import { countUnits, noteTitle, rimEventTitle, terrainName, withLexicon, type Words } from '../../../src/skin/lexicon.js';
+import {
+  FORCE_TERMS,
+  PLACE_TERMS,
+  countUnits,
+  forceWord,
+  noteTitle,
+  placeWord,
+  rimEventTitle,
+  terrainName,
+  withLexicon,
+  type Words,
+} from '../../../src/skin/lexicon.js';
 import type { Skin } from '../../../src/skin/schema.js';
 import { helpPage } from '../../../src/ui/help.js';
 import type { SkinDraft } from '../../../src/skin/studio/draft.js';
 import { entriesReachedBy, renamePattern, textOf, type ResolvedEntry, type TermSuggestion } from '../../../src/skin/studio/resolve.js';
 import type { SkinIssue } from '../../../src/skin/studio/check.js';
 import type { LoreFacet, SkinEntry, SkinSurface } from '../../../src/skin/studio/surface.js';
-import { FAMILY_ROLES, SOURCE_LABEL, familyLabel, grouped, roleOf } from '../../../src/skin/studio/roles.js';
+import { ALT_NOTE, FAMILY_ROLES, FIELD_LABEL, SOURCE_LABEL, familyLabel, grouped, roleOf } from '../../../src/skin/studio/roles.js';
 import { Count, Editor, EntryRow, FactionChip, Highlight, IssueDots, OverrideActions, StateBadge, useFocus, type EditApi } from './parts.js';
 
 interface ViewProps {
@@ -516,7 +527,10 @@ export function WordsView({ surface, api }: ViewProps) {
             );
           })}
         </div>
-        <p className="dim small">{FAMILY_ROLES[family]?.says ?? ''}</p>
+        <p className="dim small">
+          {FAMILY_ROLES[family]?.says ?? ''}
+          {fields.includes('alt.word') && <> {ALT_NOTE}</>}
+        </p>
       </header>
       <div className="family-scroll">
         <table className="family">
@@ -525,7 +539,9 @@ export function WordsView({ surface, api }: ViewProps) {
               <th>role</th>
               <th>core</th>
               {fields.map((f) => (
-                <th key={f}>{f}</th>
+                <th key={f} className={f.startsWith('alt.') ? 'optional' : ''}>
+                  {FIELD_LABEL[f] ?? f}
+                </th>
               ))}
             </tr>
           </thead>
@@ -576,7 +592,12 @@ function Cell({ entry, api }: { entry: SkinEntry; api: EditApi }) {
           onChange={(e) => api.set(entry, e.target.value.split(',').map((x) => x.trim()).filter((x) => x !== ''))}
         />
       ) : (
-        <input className={entry.kind} value={r.value as string} onChange={(e) => api.set(entry, e.target.value)} />
+        <input
+          className={entry.kind}
+          value={r.value as string}
+          placeholder={entry.optional ? 'the main word' : undefined}
+          onChange={(e) => api.set(entry, e.target.value)}
+        />
       )}
       {r.state === 'authored' && (
         <button className="link" title="Drop this override" onClick={() => api.reset(entry)}>
@@ -752,6 +773,10 @@ export function PreviewView({ skin }: { skin: Skin }) {
         units: HULL_CLASSES.map((h) => [roleOf('units', h), countUnits(h, 1), countUnits(h, 3)] as const),
         terrains: WORLD_TYPES.map((t) => [roleOf('terrains', t), terrainName(t)] as const),
         events: RIM_EVENT_KINDS.map((k) => [k, rimEventTitle(k)] as const),
+        // Each slot singular, plural, and its second word — which is the main
+        // word again where the skin gave none.
+        places: PLACE_TERMS.map((t) => [t, placeWord(t, 1), placeWord(t, 2), placeWord(t, 1, true)] as const),
+        forces: FORCE_TERMS.map((t) => [t, forceWord(t, 1), forceWord(t, 2), forceWord(t, 1, true)] as const),
         notes: NOTE_KINDS.map((k) => [k, noteTitle(k)] as const),
         help: helpPage(null, query),
       }));
@@ -786,6 +811,22 @@ export function PreviewView({ skin }: { skin: Skin }) {
             {out.terrains.map(([t, w]) => (
               <div key={`${t}-${w}`} className="pv-row">
                 <code>{t}</code> {w}
+              </div>
+            ))}
+          </section>
+          <section>
+            <h3>Places</h3>
+            {out.places.map(([t, one, many, alt]) => (
+              <div key={t} className="pv-row">
+                <code>{t}</code> {one} · {many}
+                {alt !== one && <span className="dim"> · also {alt}</span>}
+              </div>
+            ))}
+            <h3>Forces</h3>
+            {out.forces.map(([t, one, many, alt]) => (
+              <div key={t} className="pv-row">
+                <code>{t}</code> {one} · {many}
+                {alt !== one && <span className="dim"> · also {alt}</span>}
               </div>
             ))}
           </section>

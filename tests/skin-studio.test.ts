@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { paxGalactica } from '../src/skin/paxgalactica.js';
-import { SkinSchema } from '../src/skin/schema.js';
+import { SkinSchema, type Skin } from '../src/skin/schema.js';
 import { checkDraft } from '../src/skin/studio/check.js';
 import {
   SkinDraftSchema,
@@ -15,6 +15,7 @@ import {
 } from '../src/skin/studio/draft.js';
 import { applyRenames, composeSkin, resolveDraft, suggestTerms } from '../src/skin/studio/resolve.js';
 import { buildSurface, pathKey, pathOf } from '../src/skin/studio/surface.js';
+import { grouped } from '../src/skin/studio/roles.js';
 
 const surface = buildSurface();
 const base = (key: string) => surface.byKey.get(key)!.base;
@@ -40,7 +41,8 @@ const at = (skin: unknown, key: string): unknown =>
 describe('the surface is the default skin', () => {
   it('every entry is a path into the skin, holding its base', () => {
     const pax = paxGalactica();
-    for (const e of surface.entries) expect(at(pax, e.key), e.key).toEqual(e.base);
+    // An optional slot the base leaves out reads as empty.
+    for (const e of surface.entries) expect(at(pax, e.key) ?? (e.optional ? '' : undefined), e.key).toEqual(e.base);
     expect(surface.byKey.size).toBe(surface.entries.length);
   });
 
@@ -165,5 +167,48 @@ describe('the draft file', () => {
   it('names a skin with an id the schema accepts', () => {
     expect(idFor('Ashen Reach')).toBe('ashen_reach');
     expect(idFor('  The 2nd Rim! ')).toBe('the_2nd_rim');
+  });
+});
+
+describe('the lexicon by role', () => {
+  it('files every slot of the role families under a role, none under "other"', () => {
+    for (const fam of ['units', 'terrains', 'places', 'forces', 'verbs', 'accounts', 'phases', 'fleetKinds', 'rimEvents', 'orderCategories', 'assetKinds']) {
+      const rows = Object.keys((paxGalactica().lexicon as unknown as Record<string, object>)[fam]!);
+      const roles = grouped(fam, rows).map((g) => g.role);
+      expect(roles, fam).not.toContain('other');
+    }
+  });
+});
+
+describe('a slot’s second word', () => {
+  const key = (fam: string, row: string, part: string) => pathKey('lexicon', fam, row, 'alt', part);
+
+  it('is offered on every place and force slot, empty where the base gives none', () => {
+    for (const [fam, rows] of Object.entries({ places: paxGalactica().lexicon.places, forces: paxGalactica().lexicon.forces })) {
+      for (const [row, term] of Object.entries(rows)) {
+        expect(surface.byKey.get(key(fam, row, 'word'))?.base, `${fam}.${row}`).toBe(term.alt?.word ?? '');
+        expect(surface.byKey.get(key(fam, row, 'plural'))?.base).toBe(term.alt?.plural ?? '');
+      }
+    }
+  });
+
+  it('is written when given, and dropped when cleared', () => {
+    const slot = Object.entries(paxGalactica().lexicon.places).find(([, t]) => !t.alt)![0];
+    let d = withEntry(emptyDraft('t'), key('places', slot, 'word'), 'Waypost', '');
+    d = withEntry(d, key('places', slot, 'plural'), 'Wayposts', '');
+    expect(compose(d).skin.lexicon.places[slot as keyof Skin['lexicon']['places']]?.alt).toEqual({ word: 'Waypost', plural: 'Wayposts' });
+    expect(issues(d)).toEqual([]);
+
+    const given = Object.entries(paxGalactica().lexicon.places).find(([, t]) => t.alt)!;
+    let cleared = withEntry(emptyDraft('t'), key('places', given[0], 'word'), '', given[1].alt!.word);
+    cleared = withEntry(cleared, key('places', given[0], 'plural'), '', given[1].alt!.plural);
+    expect(compose(cleared).skin.lexicon.places[given[0] as keyof Skin['lexicon']['places']]?.alt).toBeUndefined();
+    expect(issues(cleared)).toEqual([]);
+  });
+
+  it('given by halves is refused on the half that is missing', () => {
+    const slot = Object.entries(paxGalactica().lexicon.forces).find(([, t]) => !t.alt)![0];
+    const d = withEntry(emptyDraft('t'), key('forces', slot, 'word'), 'Lance', '');
+    expect(issues(d).find((i) => i.level === 'error')?.key).toBe(key('forces', slot, 'plural'));
   });
 });

@@ -64,6 +64,8 @@ export interface SkinEntry {
   field?: string;
   /** Do renames reach it? Ids are not prose. */
   lexical: boolean;
+  /** May be left empty: the schema reads its absence as "use the main word". */
+  optional?: boolean;
   hint?: string;
 }
 
@@ -105,6 +107,7 @@ const HINTS: Record<string, string> = {
   formations: 'A formation’s name with its number left out: {n} is the number, {nth} the ordinal.',
   voice: 'Fed verbatim to the diplomacy persona. A reply that could be pasted into another power’s mouth has failed.',
   synonyms: 'Other words a model or a player may use for it. Each must find its way back to this one role.',
+  alt: 'Optional: a second word for the same role. Left empty, the main word is used in both places.',
 };
 
 export function buildSurface(base: Skin = paxGalactica()): SkinSurface {
@@ -177,12 +180,26 @@ export function buildSurface(base: Skin = paxGalactica()): SkinSurface {
   for (const [fam, rows] of Object.entries(base.lexicon)) {
     if (fam === 'meanings') continue;
     families.push(fam);
-    for (const [row, entry] of Object.entries(rows as Record<string, Record<string, unknown>>)) {
+    const entries = Object.entries(rows as Record<string, Record<string, unknown>>);
+    // A family of terms — a word and a plural, no id — may give each slot a
+    // second word. Offered on every slot, empty where the base has none.
+    const terms = entries.length > 0 && entries.every(([, e]) => 'plural' in e && 'word' in e && !('id' in e));
+    for (const [row, entry] of entries) {
       for (const [field, v] of Object.entries(entry)) {
         const key = pathKey('lexicon', fam, row, field);
         const common = { key, group: 'words' as const, section: fam, owner: null, label: `${row} · ${field}`, row, field };
         if (Array.isArray(v)) add({ ...common, kind: 'list', base: v as string[], hint: field === 'synonyms' ? HINTS.synonyms : undefined });
         else if (typeof v === 'string') add({ ...common, kind: field === 'id' ? 'id' : 'term', base: v, hint: field === 'id' ? HINTS.id : undefined });
+      }
+      if (terms) {
+        const alt = entry['alt'] as { word?: string; plural?: string } | undefined;
+        for (const part of ['word', 'plural'] as const) {
+          add({
+            key: pathKey('lexicon', fam, row, 'alt', part), group: 'words', section: fam, owner: null,
+            label: `${row} · second ${part}`, row, field: `alt.${part}`, kind: 'term', base: alt?.[part] ?? '',
+            optional: true, hint: HINTS.alt,
+          });
+        }
       }
     }
   }

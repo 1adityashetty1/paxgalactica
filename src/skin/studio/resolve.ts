@@ -111,14 +111,28 @@ export function composeSkin(draft: SkinDraft, surface: SkinSurface, resolved: Re
     const path = pathOf(key);
     let at = skin as Record<string, unknown>;
     for (const part of path.slice(0, -1)) {
-      const next = Array.isArray(at) ? (at as unknown[])[Number(part)] : at[part];
-      if (next === undefined || next === null || typeof next !== 'object') break;
+      const here = at as Record<string, unknown>;
+      let next = Array.isArray(here) ? (here as unknown[])[Number(part)] : here[part];
+      // A slot's second word may not exist in the base: make room for it.
+      if (next === undefined || next === null) {
+        next = {};
+        if (Array.isArray(here)) (here as unknown[])[Number(part)] = next;
+        else here[part] = next;
+      }
       at = next as Record<string, unknown>;
     }
     const last = path.at(-1)!;
     const value = Array.isArray(r.value) ? [...r.value] : r.value;
     if (Array.isArray(at)) (at as unknown[])[Number(last)] = value;
     else at[last] = value;
+  }
+  // A second word left empty is no second word: the main word is used.
+  const lexicon = skin['lexicon'] as Record<string, Record<string, Record<string, unknown>>>;
+  for (const rows of Object.values(lexicon)) {
+    for (const entry of Object.values(rows)) {
+      const alt = entry && typeof entry === 'object' ? (entry['alt'] as { word?: string; plural?: string } | undefined) : undefined;
+      if (alt && !alt.word && !alt.plural) delete entry['alt'];
+    }
   }
   return skin as unknown as Skin;
 }
